@@ -7,7 +7,7 @@ Updated: 26 December 2026
 | SH-001 | [Cloud execution and email delivery](SH-001-Email-Delivery.md) | Passed |
 | SH-002 | [Persistent heartbeat storage](SH-002-Persistent-Storage.md) | Passed |
 | SH-003 | [Scheduled unattended execution](SH-003-Unattended-Execution.md) | Passed (one-off) |
-| SH-004 | HTTPS API endpoint | Not started |
+| SH-004 | [HTTPS API endpoint](SH-004-HTTPS-API.md) | Passed |
 | SH-005 | C# connectivity | Not started |
 | SH-006 | Secure authentication and replay protection | Not started |
 | SH-007 | Heartbeat expiry and warning | Not started |
