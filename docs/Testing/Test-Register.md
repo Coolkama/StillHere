@@ -5,7 +5,7 @@ Updated: 26 December 2026
 | ID | Experiment | Status |
 |---|---|---|
 | SH-001 | [Cloud execution and email delivery](SH-001-Email-Delivery.md) | Passed |
-| SH-002 | Persistent heartbeat storage | Not started |
+| SH-002 | [Persistent heartbeat storage](SH-002-Persistent-Storage.md) | Passed |
 | SH-003 | Scheduled unattended execution | Not started |
 | SH-004 | HTTPS API endpoint | Not started |
 | SH-005 | C# connectivity | Not started |
