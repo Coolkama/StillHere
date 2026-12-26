@@ -1,0 +1,20 @@
+# StillHere — Backend validation register
+
+Updated: 26 December 2026
+
+| ID | Experiment | Status |
+|---|---|---|
+| SH-001 | [Cloud execution and email delivery](SH-001-Email-Delivery.md) | Passed |
+| SH-002 | Persistent heartbeat storage | Not started |
+| SH-003 | Scheduled unattended execution | Not started |
+| SH-004 | HTTPS API endpoint | Not started |
+| SH-005 | C# connectivity | Not started |
+| SH-006 | Secure authentication and replay protection | Not started |
+| SH-007 | Heartbeat expiry and warning | Not started |
+| SH-008 | Automatic test message release and cancellation | Not started |
+| SH-009 | Personal backend provisioning and OAuth | Not started |
+
+## Constraints
+Zero developer-funded infrastructure; user-owned backend; test messages only to consenting test recipients; no real legacy messages during prototyping.
+
+Record observed results separately from assumptions. Do not mark an experiment passed until its acceptance criteria have been demonstrated.
