@@ -11,7 +11,7 @@ Updated: 27 December 2026
 | SH-005 | [C# connectivity](SH-005-CSharp-Connectivity.md) | Passed |
 | SH-006 | [Secure authentication and replay protection](SH-006-Authentication.md) | Passed (basic tests) |
 | SH-007 | [Heartbeat expiry and warning](SH-007-Heartbeat-Expiry.md) | Passed (basic tests) |
-| SH-008 | Automatic test message release and cancellation | Not started |
+| SH-008 | [Automatic test message release and cancellation](SH-008-Message-Release.md) | Passed (basic simulated lifecycle) |
 | SH-009 | Personal backend provisioning and OAuth | Not started |
 
 ## Constraints
