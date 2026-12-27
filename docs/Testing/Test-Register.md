@@ -12,7 +12,7 @@ Updated: 27 December 2026
 | SH-006 | [Secure authentication and replay protection](SH-006-Authentication.md) | Passed (basic tests) |
 | SH-007 | [Heartbeat expiry and warning](SH-007-Heartbeat-Expiry.md) | Passed (basic tests) |
 | SH-008 | [Automatic test message release and cancellation](SH-008-Message-Release.md) | Passed (basic simulated lifecycle) |
-| SH-009 | Personal backend provisioning and OAuth | Not started |
+| SH-009 | [Personal backend provisioning and OAuth](SH-009-Provisioning-OAuth.md) | In progress (documentation review; practical tests pending) |
 
 | SH-010 | Private Google Drive file storage and ownership | Not started |
 | SH-011 | Attachment upload, retrieval and deletion | Not started |
