@@ -17,24 +17,31 @@ const string GoogleAuth = "https://accounts.google.com/o/oauth2/v2/auth";
 const string GoogleToken = "https://oauth2.googleapis.com/token";
 const string ScriptProjects = "https://script.googleapis.com/v1/projects";
 
-// SH-009B: create only a blank, isolated Apps Script project. No mail, triggers,
-// deployment, refresh-token storage or modification of existing projects.
+// SH-009B/C: create a blank test project, then separately deploy a harmless health endpoint.
+// No mail, triggers, refresh-token storage or modification of other projects.
 var stateDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
     "StillHere", "ProvisioningTest");
 var statePath = Path.Combine(stateDirectory, "sh009-state.json");
 
 try
 {
-    Console.WriteLine("StillHere - SH-009B: create an isolated backend");
-    if (File.Exists(statePath))
+    bool deploy = args.Length > 0 && args[0].Equals("deploy", StringComparison.OrdinalIgnoreCase);
+    var credentialArgs = deploy ? args.Skip(1).ToArray() : args;
+    Console.WriteLine(deploy ? "StillHere - SH-009C: deploy harmless health endpoint"
+        : "StillHere - SH-009B: create an isolated backend");
+    if (!deploy && File.Exists(statePath))
     {
-        Console.WriteLine("A previous test project is recorded locally. Stopping to avoid creating a duplicate.");
+        Console.WriteLine("A test project is recorded locally. Run with the deploy argument for SH-009C.");
         return 1;
     }
+    if (deploy && !File.Exists(statePath))
+        throw new TestFailure("No locally recorded SH-009B project. Run the create test first.");
+    if (deploy && File.Exists(Path.Combine(stateDirectory, "sh009-deploy-attempt.json")))
+        throw new TestFailure("A deployment attempt has already been recorded. Inspect it before retrying.");
 
-    if (args.Length == 0)
+    if (credentialArgs.Length == 0)
         Console.Write("Enter the local path to your downloaded OAuth credentials JSON: ");
-    var credentialsPath = (args.Length == 0 ? Console.ReadLine() : args[0])?.Trim().Trim('"');
+    var credentialsPath = (credentialArgs.Length == 0 ? Console.ReadLine() : credentialArgs[0])?.Trim().Trim('"');
     if (string.IsNullOrWhiteSpace(credentialsPath) || !File.Exists(credentialsPath))
         throw new TestFailure("No credentials file found. Supply its local path.");
 
@@ -132,6 +139,10 @@ try
         throw new TestFailure("The required two permissions were not both granted. No project was created.");
     Console.WriteLine("OAuth succeeded; both requested permissions were granted.");
 
+    if (deploy)
+        return await DeployHealthEndpoint(http, token, statePath, stateDirectory,
+            [token, clientId, clientSecret, authCode, verifier, state]);
+
     var title = $"StillHere-Provisioned-Test-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{RandomNumberGenerator.GetHexString(6)}";
     Console.WriteLine($"A new blank Apps Script project will be created: {title}");
     Console.Write("Type CREATE to proceed (anything else cancels): ");
@@ -181,6 +192,147 @@ static string RandomUrlToken(int bytes) => Base64Url(RandomNumberGenerator.GetBy
 static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 static string Query(Dictionary<string, string> fields) => string.Join("&", fields.Select(p =>
     Uri.EscapeDataString(p.Key) + "=" + Uri.EscapeDataString(p.Value)));
+
+static async Task<int> DeployHealthEndpoint(HttpClient http, string token, string statePath,
+    string stateDirectory, string?[] sensitive)
+{
+    // Only target the project created and recorded by the preceding test.
+    using var localState = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
+    var scriptId = localState.RootElement.GetProperty("scriptId").GetString() ?? "";
+    var title = localState.RootElement.GetProperty("title").GetString() ?? "";
+    if (!Regex.IsMatch(scriptId, @"^[A-Za-z0-9_-]{10,200}$") ||
+        !title.StartsWith("StillHere-Provisioned-Test-", StringComparison.Ordinal))
+        throw new TestFailure("Local record does not identify an isolated SH-009B test project.");
+
+    var projectUrl = "https://script.googleapis.com/v1/projects/" + Uri.EscapeDataString(scriptId);
+    string?[] redactions = [.. sensitive, scriptId];
+    using var metadata = await GoogleRequest(http, token, HttpMethod.Get, projectUrl, null, "Read test project", redactions);
+    if (metadata.RootElement.GetProperty("title").GetString() != title ||
+        metadata.RootElement.GetProperty("scriptId").GetString() != scriptId)
+        throw new TestFailure("Google's project metadata does not match the local test project.");
+
+    using var current = await GoogleRequest(http, token, HttpMethod.Get, projectUrl + "/content", null, "Inspect project contents", redactions);
+    var existing = current.RootElement.GetProperty("files").EnumerateArray().ToArray();
+    if (existing.Any(f => f.GetProperty("name").GetString() != "appsscript" ||
+                          f.GetProperty("type").GetString() != "JSON"))
+        throw new TestFailure("The recorded project is no longer blank. Refusing to replace existing files.");
+
+    Console.WriteLine("Verified the recorded test project is accessible and contains no source code.");
+    Console.WriteLine("This will upload only a public JSON health endpoint, create a version and deploy it as the owner.");
+    Console.WriteLine("Anyone with the endpoint URL can call it. It contains no personal data, secret, email or state-changing operation.");
+    Console.Write("Type DEPLOY to proceed (anything else cancels): ");
+    if (!string.Equals(Console.ReadLine()?.Trim(), "DEPLOY", StringComparison.Ordinal))
+    {
+        Console.WriteLine("Cancelled. No project content changed.");
+        return 0;
+    }
+
+    // A conservative local marker prevents duplicate versions/deployments after ambiguous failures.
+    // Do not remove it until the test project's actual remote state has been inspected.
+    await using (var attempt = new FileStream(Path.Combine(stateDirectory, "sh009-deploy-attempt.json"),
+        FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(attempt, new { title, startedUtc = DateTimeOffset.UtcNow });
+
+    var manifest = JsonSerializer.Serialize(new
+    {
+        timeZone = "Europe/London",
+        exceptionLogging = "STACKDRIVER",
+        runtimeVersion = "V8",
+        webapp = new { access = "ANYONE_ANONYMOUS", executeAs = "USER_DEPLOYING" }
+    });
+    const string source = """
+        function doGet() {
+          return ContentService.createTextOutput(JSON.stringify({
+            success: true,
+            service: 'StillHere',
+            stage: 'SH-009C',
+            version: '0.0.1',
+            timestamp: new Date().toISOString()
+          })).setMimeType(ContentService.MimeType.JSON);
+        }
+        """;
+    using var uploaded = await GoogleRequest(http, token, HttpMethod.Put, projectUrl + "/content", new
+    {
+        files = new[]
+        {
+            new { name = "appsscript", type = "JSON", source = manifest },
+            new { name = "Code", type = "SERVER_JS", source }
+        }
+    }, "Upload test source and manifest", redactions);
+    Console.WriteLine("PASS: harmless source and manifest uploaded.");
+
+    using var version = await GoogleRequest(http, token, HttpMethod.Post, projectUrl + "/versions",
+        new { description = "SH-009C health endpoint v1" }, "Create version", redactions);
+    var versionNumber = version.RootElement.GetProperty("versionNumber").GetInt32();
+    if (versionNumber < 1) throw new TestFailure("Google did not return a valid version number.");
+    Console.WriteLine($"PASS: version {versionNumber} created.");
+
+    using var deployment = await GoogleRequest(http, token, HttpMethod.Post, projectUrl + "/deployments",
+        new { versionNumber, manifestFileName = "appsscript", description = "SH-009C public test health endpoint" },
+        "Create web app deployment", redactions);
+    var deploymentId = deployment.RootElement.GetProperty("deploymentId").GetString();
+    if (string.IsNullOrWhiteSpace(deploymentId)) throw new TestFailure("No deployment ID returned. Inspect the remote deployment before retrying.");
+    string? publicUrl = null;
+    string? access = null;
+    string? executeAs = null;
+    if (deployment.RootElement.TryGetProperty("entryPoints", out var entryPoints) && entryPoints.ValueKind == JsonValueKind.Array)
+        foreach (var entry in entryPoints.EnumerateArray())
+            if (entry.TryGetProperty("entryPointType", out var type) && type.GetString() == "WEB_APP" &&
+                entry.TryGetProperty("webApp", out var webApp))
+            {
+                publicUrl = webApp.TryGetProperty("url", out var url) ? url.GetString() : null;
+                if (webApp.TryGetProperty("entryPointConfig", out var config))
+                {
+                    access = config.TryGetProperty("access", out var a) ? a.GetString() : null;
+                    executeAs = config.TryGetProperty("executeAs", out var e) ? e.GetString() : null;
+                }
+                break;
+            }
+
+    await using (var deploymentFile = new FileStream(Path.Combine(stateDirectory, "sh009-deployment.json"),
+        FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(deploymentFile, new { scriptId, deploymentId, versionNumber, publicUrl, access, executeAs });
+    Console.WriteLine("PASS: versioned deployment created; private identifiers saved locally.");
+    if (publicUrl is null || !Uri.TryCreate(publicUrl, UriKind.Absolute, out var uri) ||
+        uri.Scheme != Uri.UriSchemeHttps || uri.Host != "script.google.com" ||
+        !uri.AbsolutePath.EndsWith("/exec", StringComparison.Ordinal))
+        throw new TestFailure("No expected Google /exec entry point was returned. Inspect the deployment in Apps Script before retrying.");
+    if (access != "ANYONE_ANONYMOUS" || executeAs != "USER_DEPLOYING")
+        throw new TestFailure("Deployment configuration did not match the requested public owner-executed web app.");
+    Console.WriteLine("PASS: Google reports anonymous access and owner execution.");
+
+    // No bearer token, cookies or other credentials are used for this public health request.
+    using var health = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true, UseCookies = false })
+    { Timeout = TimeSpan.FromSeconds(60) };
+    using var publicResponse = await health.GetAsync(uri);
+    if (!publicResponse.IsSuccessStatusCode)
+        throw new TestFailure($"Anonymous health GET returned HTTP {(int)publicResponse.StatusCode}. Deployment exists; inspect owner authorization requirements.");
+    if (publicResponse.Content.Headers.ContentType?.MediaType != "application/json")
+        throw new TestFailure("Anonymous GET did not return JSON. Deployment exists; inspect the web app's authorization requirements.");
+    using var healthJson = JsonDocument.Parse(await publicResponse.Content.ReadAsStringAsync());
+    var root = healthJson.RootElement;
+    if (!root.TryGetProperty("success", out var ok) || ok.ValueKind != JsonValueKind.True ||
+        !root.TryGetProperty("service", out var service) || service.GetString() != "StillHere" ||
+        !root.TryGetProperty("stage", out var stage) || stage.GetString() != "SH-009C" ||
+        !root.TryGetProperty("version", out var v) || v.GetString() != "0.0.1" ||
+        !root.TryGetProperty("timestamp", out var t) || !DateTimeOffset.TryParse(t.GetString(), out _))
+        throw new TestFailure("Anonymous health JSON did not match the expected harmless endpoint.");
+    Console.WriteLine("PASS: anonymous GET returned the expected StillHere health JSON (no Google credentials used).");
+    Console.WriteLine("SH-009C complete. No mail, triggers or real data were used.");
+    return 0;
+}
+
+static async Task<JsonDocument> GoogleRequest(HttpClient http, string token, HttpMethod method,
+    string url, object? body, string operation, string?[] redactions)
+{
+    using var req = new HttpRequestMessage(method, url);
+    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    if (body is not null) req.Content = JsonContent.Create(body);
+    using var res = await http.SendAsync(req);
+    if (!res.IsSuccessStatusCode)
+        throw new TestFailure($"{operation} failed (HTTP {(int)res.StatusCode}). " + await DescribeGoogleError(res, redactions));
+    return JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+}
 
 static async Task<string> DescribeGoogleError(HttpResponseMessage response, params string?[] secrets)
 {
