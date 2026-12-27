@@ -17,6 +17,6 @@ A user-owned digital legacy and continuity application, designed to send user-co
 - [Handover and design decisions](HANDOVER.md)
 - [Backend experiment register](docs/Testing/Test-Register.md)
 
-Eight of the original nine proof-of-concept experiments have passed their limited acceptance criteria. Automatic personal backend provisioning and OAuth (SH-009) is next. Recurring daily full lifecycle, production security, storage, attachments, Android activity detection and long-term delivery remain unverified.
+The first eight proof-of-concept experiments passed their limited acceptance criteria. SH-009 demonstrated automated personal backend creation, deployment, upgrades, browser runtime consent, owner-only one-off email delivery and paired-device HMAC ping without Google OAuth. Cleanup/rollback, distribution and production safeguards remain open. Next: SH-010, private Google Drive storage and ownership. Recurring daily full lifecycle, production security, storage, attachments, Android activity detection and long-term delivery remain unverified.
 
-No real personal content, API keys, or deployment URLs belong in this public repository. The test code remains in the owner's Apps Script editor and local C# project; a sanitised source export is still required.
+No real personal content, API keys, or deployment URLs belong in this public repository. The original SH-001–008 editor prototype still needs a sanitised source export. The separate SH-009 C# provisioning test source is committed in [experiments/SH-009](experiments/SH-009/StillHere.ProvisioningTest).
