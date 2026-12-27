@@ -29,18 +29,20 @@ try
     bool upgrade = args.Length > 0 && args[0].Equals("upgrade", StringComparison.OrdinalIgnoreCase);
     bool runtime = args.Length > 0 && args[0].Equals("runtime", StringComparison.OrdinalIgnoreCase);
     bool timer = args.Length > 0 && args[0].Equals("timer", StringComparison.OrdinalIgnoreCase);
-    var credentialArgs = deploy || upgrade || runtime || timer ? args.Skip(1).ToArray() : args;
-    Console.WriteLine(timer ? "StillHere - SH-009E2: owner-only one-off timer test" :
+    bool pair = args.Length > 0 && args[0].Equals("pair", StringComparison.OrdinalIgnoreCase);
+    var credentialArgs = deploy || upgrade || runtime || timer || pair ? args.Skip(1).ToArray() : args;
+    Console.WriteLine(pair ? "StillHere - SH-009E3: private pairing and authenticated ping" :
+        timer ? "StillHere - SH-009E2: owner-only one-off timer test" :
         runtime ? "StillHere - SH-009E1: owner-only runtime consent test" :
         upgrade ? "StillHere - SH-009D: upgrade the existing deployment" :
         deploy ? "StillHere - SH-009C: deploy harmless health endpoint"
         : "StillHere - SH-009B: create an isolated backend");
-    if (!deploy && !upgrade && !runtime && !timer && File.Exists(statePath))
+    if (!deploy && !upgrade && !runtime && !timer && !pair && File.Exists(statePath))
     {
         Console.WriteLine("A test project is recorded locally. Run with the deploy argument for SH-009C.");
         return 1;
     }
-    if ((deploy || upgrade || runtime || timer) && !File.Exists(statePath))
+    if ((deploy || upgrade || runtime || timer || pair) && !File.Exists(statePath))
         throw new TestFailure("No locally recorded SH-009B project. Run the create test first.");
     if (deploy && File.Exists(Path.Combine(stateDirectory, "sh009-deploy-attempt.json")))
         throw new TestFailure("A deployment attempt has already been recorded. Inspect it before retrying.");
@@ -56,6 +58,10 @@ try
         throw new TestFailure("No recorded SH-009E1 owner-only deployment. Complete that test first.");
     if (timer && File.Exists(Path.Combine(stateDirectory, "sh009-timer-attempt.json")))
         throw new TestFailure("A timer deployment attempt already exists. Inspect it before retrying.");
+    if (pair && !File.Exists(Path.Combine(stateDirectory, "sh009-timer.json")))
+        throw new TestFailure("No recorded SH-009E2 timer deployment. Complete the test and cleanup first.");
+    if (pair && File.Exists(Path.Combine(stateDirectory, "sh009-pair-attempt.json")))
+        throw new TestFailure("A pairing attempt already exists. Inspect its state before retrying.");
 
     if (credentialArgs.Length == 0)
         Console.Write("Enter the local path to your downloaded OAuth credentials JSON: ");
@@ -168,6 +174,9 @@ try
             [token, clientId, clientSecret, authCode, verifier, state]);
     if (timer)
         return await PrepareOwnerTimer(http, token, statePath, stateDirectory,
+            [token, clientId, clientSecret, authCode, verifier, state]);
+    if (pair)
+        return await TestSecurePairing(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state]);
 
     var title = $"StillHere-Provisioned-Test-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{RandomNumberGenerator.GetHexString(6)}";
@@ -661,6 +670,173 @@ static bool MatchesEntryPoint(JsonElement deployment, string expectedUrl, string
             web.TryGetProperty("entryPointConfig", out var config) && config.TryGetProperty("access", out var a) && a.GetString() == expectedAccess &&
             config.TryGetProperty("executeAs", out var e) && e.GetString() == expectedExecuteAs) return true;
     return false;
+}
+
+static async Task<int> TestSecurePairing(HttpClient http, string token, string statePath, string stateDirectory, string?[] sensitive)
+{
+    using var local = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
+    using var timer = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, "sh009-timer.json")));
+    var t = timer.RootElement;
+    var scriptId = local.RootElement.GetProperty("scriptId").GetString() ?? "";
+    var title = local.RootElement.GetProperty("title").GetString() ?? "";
+    var ownerId = t.GetProperty("ownerDeploymentId").GetString() ?? "";
+    var ownerUrl = t.GetProperty("ownerUrl").GetString() ?? "";
+    var ownerVersion = t.GetProperty("versionNumber").GetInt32();
+    var publicId = t.GetProperty("publicDeploymentId").GetString() ?? "";
+    var publicUrl = t.GetProperty("publicUrl").GetString() ?? "";
+    var publicVersion = t.GetProperty("publicVersion").GetInt32();
+    if (!OperatingSystem.IsWindows()) throw new TestFailure("This trial uses Windows DPAPI for the local pairing key.");
+    if (!Regex.IsMatch(scriptId, @"^[A-Za-z0-9_-]{10,200}$") || !Regex.IsMatch(ownerId, @"^[A-Za-z0-9_-]{10,200}$") ||
+        !Regex.IsMatch(publicId, @"^[A-Za-z0-9_-]{10,200}$") || ownerId == publicId || ownerUrl == publicUrl ||
+        !title.StartsWith("StillHere-Provisioned-Test-", StringComparison.Ordinal) || t.GetProperty("scriptId").GetString() != scriptId ||
+        !GoogleExecUrl(ownerUrl, out var ownerUri) || !GoogleExecUrl(publicUrl, out var publicUri))
+        throw new TestFailure("Local records do not identify the expected isolated deployments.");
+    var projectUrl = "https://script.googleapis.com/v1/projects/" + Uri.EscapeDataString(scriptId);
+    var ownerDeploymentUrl = projectUrl + "/deployments/" + Uri.EscapeDataString(ownerId);
+    var publicDeploymentUrl = projectUrl + "/deployments/" + Uri.EscapeDataString(publicId);
+    string?[] redactions = [.. sensitive, scriptId, ownerId, ownerUrl, publicId, publicUrl];
+    using var metadata = await GoogleRequest(http, token, HttpMethod.Get, projectUrl, null, "Read test project", redactions);
+    if (metadata.RootElement.GetProperty("title").GetString() != title || metadata.RootElement.GetProperty("scriptId").GetString() != scriptId)
+        throw new TestFailure("Google project metadata does not match the local record.");
+    using var owner = await GoogleRequest(http, token, HttpMethod.Get, ownerDeploymentUrl, null, "Inspect private timer deployment", redactions);
+    if (owner.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != ownerVersion ||
+        !MatchesEntryPoint(owner.RootElement, ownerUrl, "MYSELF", "USER_ACCESSING"))
+        throw new TestFailure("Private setup deployment changed. Refusing to proceed.");
+    using var published = await GoogleRequest(http, token, HttpMethod.Get, publicDeploymentUrl, null, "Inspect public health deployment", redactions);
+    if (published.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != publicVersion ||
+        !HasSameWebEntryPoint(published.RootElement, publicUrl))
+        throw new TestFailure("Public deployment changed. Refusing to proceed.");
+    using var current = await GoogleRequest(http, token, HttpMethod.Get, projectUrl + "/content", null, "Inspect timer test HEAD", redactions);
+    var files = current.RootElement.GetProperty("files").EnumerateArray().ToArray();
+    if (files.Length != 3) throw new TestFailure("Unexpected source-file count. Refusing to overwrite changes.");
+    string FileSource(string name, string kind) => files.Single(f => f.GetProperty("name").GetString() == name && f.GetProperty("type").GetString() == kind).GetProperty("source").GetString()!;
+    static string Normalise(string s) => s.Replace("\r\n", "\n").Trim();
+    if (Normalise(FileSource("Code", "SERVER_JS")) != Normalise(OwnerTimerAssets.Source) ||
+        Normalise(FileSource("Setup", "HTML")) != Normalise(OwnerTimerAssets.Html))
+        throw new TestFailure("Timer test source has changed. Refusing to overwrite it.");
+    var ownerManifest = FileSource("appsscript", "JSON");
+    using var manifestDoc = JsonDocument.Parse(ownerManifest);
+    var privateWeb = manifestDoc.RootElement.GetProperty("webapp");
+    if (privateWeb.GetProperty("access").GetString() != "MYSELF" || privateWeb.GetProperty("executeAs").GetString() != "USER_ACCESSING")
+        throw new TestFailure("Private setup manifest configuration changed.");
+
+    Console.WriteLine("Verified the exact timer assets and both recorded deployments.");
+    Console.WriteLine("The next private page will verify the completed timer and let you generate a one-time 256-bit pairing key in your browser. It will be stored in Script Properties and copied into this app without echoing it.");
+    Console.WriteLine("After pairing, the public deployment will accept only a harmless, HMAC-authenticated ping. No messages, email or triggers are activated.");
+    Console.Write("Type PAIR to proceed (anything else cancels): ");
+    if (!string.Equals(Console.ReadLine()?.Trim(), "PAIR", StringComparison.Ordinal))
+    { Console.WriteLine("Cancelled. No project content changed."); return 0; }
+    await using (var attempt = new FileStream(Path.Combine(stateDirectory, "sh009-pair-attempt.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(attempt, new { title, startedUtc = DateTimeOffset.UtcNow });
+
+    // Preserve the same private setup manifest/scopes. New source does not contain a key.
+    using var privateUpload = await GoogleRequest(http, token, HttpMethod.Put, projectUrl + "/content", new
+    {
+        files = new[] { new { name = "appsscript", type = "JSON", source = ownerManifest },
+                        new { name = "Code", type = "SERVER_JS", source = PairingAssets.OwnerSource },
+                        new { name = "Setup", type = "HTML", source = PairingAssets.OwnerHtml } }
+    }, "Upload owner-only key pairing page", redactions);
+    using var privateVersion = await GoogleRequest(http, token, HttpMethod.Post, projectUrl + "/versions", new { description = "SH-009E3 owner-only pairing" }, "Create pairing version", redactions);
+    var pairingVersion = privateVersion.RootElement.GetProperty("versionNumber").GetInt32();
+    using var privateUpdated = await GoogleRequest(http, token, HttpMethod.Put, ownerDeploymentUrl, new
+    {
+        deploymentConfig = new { scriptId, versionNumber = pairingVersion, manifestFileName = "appsscript", description = "SH-009E3 private pairing" }
+    }, "Update owner-only setup deployment", redactions);
+    if (privateUpdated.RootElement.GetProperty("deploymentId").GetString() != ownerId ||
+        privateUpdated.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != pairingVersion ||
+        !MatchesEntryPoint(privateUpdated.RootElement, ownerUrl, "MYSELF", "USER_ACCESSING"))
+        throw new TestFailure("Private pairing deployment did not preserve the owner-only URL and access.");
+    await using (var ownerRecord = new FileStream(Path.Combine(stateDirectory, "sh009-pair-owner.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(ownerRecord, new { scriptId, ownerDeploymentId = ownerId, ownerUrl, versionNumber = pairingVersion });
+    Console.WriteLine("PASS: private pairing page deployed, still owner-only and using the same URL.");
+    Console.WriteLine("In the browser: confirm READY, click Generate pairing key, then select and copy the displayed key. Do not screenshot or paste it into chat.");
+    Process.Start(new ProcessStartInfo(ownerUri.AbsoluteUri) { UseShellExecute = true });
+    Console.WriteLine("Return here and paste the key, then press Enter. Characters are hidden (no echo). Press Escape to cancel.");
+    var secret = ReadHiddenKey();
+    if (secret is null) throw new TestFailure("Pairing entry cancelled. Private pairing page may have stored a key; inspect before retrying.");
+    byte[] raw;
+    try { raw = Convert.FromBase64String(secret); }
+    catch (FormatException) { throw new TestFailure("Pairing key must be standard Base64; input was not valid."); }
+    if (raw.Length != 32 || Convert.ToBase64String(raw) != secret)
+        throw new TestFailure("Pairing key must represent exactly 32 random bytes in canonical Base64.");
+    CryptographicOperations.ZeroMemory(raw);
+    // Keep a DPAPI-protected local recovery copy before changing the public deployment.
+    var keyBytes = Encoding.UTF8.GetBytes(secret);
+    try
+    {
+        var protectedKey = WindowsDpapi.Protect(keyBytes);
+        await using var keyFile = new FileStream(Path.Combine(stateDirectory, "sh009-pair-key.dpapi"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await keyFile.WriteAsync(protectedKey);
+    }
+    finally { CryptographicOperations.ZeroMemory(keyBytes); }
+    Console.WriteLine("PASS: pairing key captured without echo and locally protected for this Windows user.");
+    redactions = [.. redactions, secret];
+
+    // Public snapshot has no owner-only setup UI, MailApp, or trigger-management functions.
+    var publicManifest = JsonSerializer.Serialize(new { timeZone = "Europe/London", exceptionLogging = "STACKDRIVER", runtimeVersion = "V8", webapp = new { access = "ANYONE_ANONYMOUS", executeAs = "USER_DEPLOYING" } });
+    using var publicUpload = await GoogleRequest(http, token, HttpMethod.Put, projectUrl + "/content", new
+    {
+        files = new[] { new { name = "appsscript", type = "JSON", source = publicManifest },
+                        new { name = "Code", type = "SERVER_JS", source = PairingAssets.PublicSource } }
+    }, "Upload public authenticated-ping code", redactions);
+    using var newVersion = await GoogleRequest(http, token, HttpMethod.Post, projectUrl + "/versions", new { description = "SH-009E3 authenticated ping" }, "Create authenticated-ping version", redactions);
+    var versionNumber = newVersion.RootElement.GetProperty("versionNumber").GetInt32();
+    using var updated = await GoogleRequest(http, token, HttpMethod.Put, publicDeploymentUrl, new
+    {
+        deploymentConfig = new { scriptId, versionNumber, manifestFileName = "appsscript", description = "SH-009E3 public authenticated ping" }
+    }, "Update public deployment", redactions);
+    if (updated.RootElement.GetProperty("deploymentId").GetString() != publicId ||
+        updated.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != versionNumber ||
+        !HasSameWebEntryPoint(updated.RootElement, publicUrl))
+        throw new TestFailure("Public deployment did not confirm the same ID, URL and configuration.");
+    await using (var pairRecord = new FileStream(Path.Combine(stateDirectory, "sh009-pair.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(pairRecord, new { scriptId, ownerDeploymentId = ownerId, ownerUrl, ownerVersion = pairingVersion, publicDeploymentId = publicId, publicUrl, publicVersion = versionNumber });
+    Console.WriteLine("PASS: authenticated ping code deployed to original public URL; private pairing page remains separate.");
+
+    using var anonymous = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(60) };
+    const string operation = "ping";
+    const string payload = "{}";
+    var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+    var canonical = operation + "\n" + timestamp.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" + nonce + "\n" + payload;
+    var signature = Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(canonical)));
+    var signed = new { operation, timestamp, nonce, payload, signature };
+    if (!await PingResult(anonymous, publicUri, signed)) throw new TestFailure("Valid authenticated ping was rejected. Do not repeat provisioning; inspect the paired deployment.");
+    Console.WriteLine("PASS: valid HMAC ping accepted without Google credentials.");
+    if (await PingResult(anonymous, publicUri, signed)) throw new TestFailure("Identical replay was incorrectly accepted.");
+    Console.WriteLine("PASS: identical replay rejected.");
+    if (await PingResult(anonymous, publicUri, new { operation, timestamp, nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(), payload = "{\"changed\":true}", signature }))
+        throw new TestFailure("Tampered payload and nonce were incorrectly accepted.");
+    Console.WriteLine("PASS: tampered payload/nonce rejected.");
+    if (await PingResult(anonymous, publicUri, new { operation })) throw new TestFailure("Unauthenticated ping was incorrectly accepted.");
+    Console.WriteLine("PASS: missing authentication rejected.");
+    Console.WriteLine("SH-009E3 complete: one-time owner pairing and basic authenticated access proven.");
+    return 0;
+}
+
+static string? ReadHiddenKey()
+{
+    if (Console.IsInputRedirected) throw new TestFailure("Interactive console required for hidden pairing-key entry.");
+    var value = new StringBuilder();
+    while (true)
+    {
+        var key = Console.ReadKey(intercept: true);
+        if (key.Key == ConsoleKey.Escape) { Console.WriteLine(); return null; }
+        if (key.Key == ConsoleKey.Enter) { Console.WriteLine(); return value.ToString().Trim(); }
+        if (key.Key == ConsoleKey.Backspace) { if (value.Length > 0) value.Length--; }
+        else if (!char.IsControl(key.KeyChar) && value.Length < 128) value.Append(key.KeyChar);
+    }
+}
+
+static async Task<bool> PingResult(HttpClient client, Uri uri, object body)
+{
+    using var response = await client.PostAsJsonAsync(uri, body);
+    if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "application/json")
+        throw new TestFailure($"Ping returned unexpected HTTP {(int)response.StatusCode} or non-JSON response.");
+    using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    var root = doc.RootElement;
+    return root.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True &&
+        root.TryGetProperty("authenticated", out var auth) && auth.ValueKind == JsonValueKind.True;
 }
 
 static bool GoogleExecUrl(string? url, out Uri uri)
