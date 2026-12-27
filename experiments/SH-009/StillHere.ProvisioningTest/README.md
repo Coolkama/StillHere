@@ -1,4 +1,4 @@
-# SH-009B/C/D/E1/E2 - C# provisioning experiment
+# SH-009B/C/D/E1/E2/E3 - C# provisioning experiment
 
 This local .NET 9 console utility uses ASP.NET Core only for the ephemeral loopback OAuth callback. No NuGet packages, developer server, service account or paid infrastructure.
 
@@ -63,8 +63,20 @@ dotnet run -- timer
 
 Type `TIMER` to upload the test page and handler, create a new version and upgrade the existing **private** setup deployment. The public health deployment stays on 0.0.2. The private page only schedules a one-off owner-addressed dummy email when the owner explicitly presses its schedule button. It checks the owner identity and quota, prevents multiple attempts, and allows cancelling an armed trigger. The handler requires its matching trigger UID and owner identity, persists a sending marker before the mail call and attempts cleanup even on failure; it does not promise exactly-once delivery. Do not change HEAD while the trigger is pending. Close the page if desired and wait for the inbox delivery. Reopen the owner-only page or check status to verify `SENT` and zero test triggers. If send outcome is uncertain, do not automatically retry.
 
+### SH-009E3 - one-time pairing and authenticated ping
+
+Only after SH-009E2 reports `SENT` and zero test triggers:
+
+```powershell
+dotnet run -- pair
+```
+
+The tool verifies both test deployments and source, then requests confirmation with `PAIR`. The owner-only page checks completed timer state and absence of triggers before enabling a single pairing. Click **Generate pairing key**, select the displayed key and copy it directly into the waiting console's hidden prompt. Do not screenshot, log, share, or paste it into chat. The browser generates 32 random bytes using Web Crypto; the private Apps Script page stores the Base64 text in script properties and reveals it only to the owner's browser that generated it. The local console stores a current-user Windows DPAPI encrypted copy. This is a manual transfer for the prototype; production Android secure storage, pairing recovery/revocation and a low-friction transfer remain open.
+
+After key entry, the tool creates a separate public version containing only a harmless HMAC-authenticated ping and upgrades the existing public deployment in place. It tests valid ping, identical replay, payload/nonce tampering and missing authentication using no Google credentials or cookies. The owner-only pairing deployment remains versioned and separate. No new trigger, email, or message CRUD is introduced. If the result is ambiguous, do not blindly retry; inspect the local and remote records.
+
 No credentials or access tokens are written by this app or logged. The app requests online access only; no refresh token is needed. If the result is ambiguous, check the account dashboard before retrying. For test account cleanup, remove the disposable project in the owner account and only then remove the local state record. Do not delete other projects.
 
 ## Status
 
-SH-009B passed: the user confirmed successful OAuth, successful automated project creation and the created project appearing in their Apps Script account. SH-009C passed: user observed source upload, version 1, deployment, expected anonymous owner execution configuration and valid anonymous health JSON. SH-009D passed: version 2, original deployment ID and URL unchanged, original unauthenticated endpoint returned version 0.0.2. SH-009E1 passed: user consented to script runtime permissions in the owner-only web app and received successful identity, mail quota and trigger-access checks with zero triggers. SH-009E2 one-off execution is pending. Windows is an initial management API test platform; Android OAuth integration remains separate.
+SH-009B passed: the user confirmed successful OAuth, successful automated project creation and the created project appearing in their Apps Script account. SH-009C passed: user observed source upload, version 1, deployment, expected anonymous owner execution configuration and valid anonymous health JSON. SH-009D passed: version 2, original deployment ID and URL unchanged, original unauthenticated endpoint returned version 0.0.2. SH-009E1 passed: user consented to script runtime permissions in the owner-only web app and received successful identity, mail quota and trigger-access checks with zero triggers. SH-009E2 passed: owner scheduled one test trigger via the private page, closed it, confirmed inbox delivery, then reopened it and observed `SENT`, `testTriggers: 0`. SH-009E3 pairing remains pending. Windows is an initial management API test platform; Android OAuth integration remains separate.
