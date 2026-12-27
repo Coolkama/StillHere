@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -71,12 +72,15 @@ try
 
         ctx.Response.Headers.CacheControl = "no-store";
         ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
-        ctx.Response.ContentType = "text/plain; charset=utf-8";
+        ctx.Response.ContentType = "text/html; charset=utf-8";
         var code = ctx.Request.Query["code"].ToString();
         var denied = ctx.Request.Query.ContainsKey("error") || string.IsNullOrWhiteSpace(code);
-        await ctx.Response.WriteAsync(denied
-            ? "Authorization not granted. Return to StillHere."
-            : "OAuth response received. Return to StillHere in PowerShell.");
+        var result = denied ? "Authorization not granted. Return to StillHere."
+            : "OAuth response received. Return to StillHere in PowerShell.";
+        // Remove the one-time code and state from the visible address bar.
+        // Only constant text is inserted in this HTML; no request data is reflected.
+        await ctx.Response.WriteAsync("<!doctype html><meta charset=utf-8><title>StillHere</title>" +
+            "<script>history.replaceState(null,'',location.pathname)</script><p>" + result + "</p>");
         await ctx.Response.CompleteAsync();
         if (denied) callback.TrySetException(new TestFailure("Google authorization was denied or incomplete."));
         else callback.TrySetResult(code);
@@ -145,7 +149,10 @@ try
     Console.WriteLine("Creating the test project (no automatic retry)...");
     using var response = await http.SendAsync(request);
     if (!response.IsSuccessStatusCode)
-        throw new TestFailure($"Project creation failed (HTTP {(int)response.StatusCode}). Check whether the named test project exists before retrying.");
+    {
+        var diagnostic = await DescribeGoogleError(response, token, clientId, clientSecret, authCode, verifier, state);
+        throw new TestFailure($"Project creation failed (HTTP {(int)response.StatusCode}). {diagnostic} Check whether the named test project exists before retrying.");
+    }
     using var project = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
     var scriptId = project.RootElement.GetProperty("scriptId").GetString();
     if (string.IsNullOrWhiteSpace(scriptId))
@@ -174,5 +181,47 @@ static string RandomUrlToken(int bytes) => Base64Url(RandomNumberGenerator.GetBy
 static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 static string Query(Dictionary<string, string> fields) => string.Join("&", fields.Select(p =>
     Uri.EscapeDataString(p.Key) + "=" + Uri.EscapeDataString(p.Value)));
+
+static async Task<string> DescribeGoogleError(HttpResponseMessage response, params string?[] secrets)
+{
+    try
+    {
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        if (!doc.RootElement.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.Object)
+            return "No structured Google error returned.";
+
+        string SafeReason(JsonElement obj, string key)
+        {
+            if (!obj.TryGetProperty(key, out var value) || value.ValueKind != JsonValueKind.String) return "";
+            var s = value.GetString() ?? "";
+            return Regex.IsMatch(s, @"^[A-Za-z][A-Za-z0-9_]{0,79}$") ? s : "";
+        }
+        var reasons = new List<string>();
+        var status = SafeReason(error, "status");
+        if (status.Length > 0) reasons.Add(status);
+        foreach (var field in new[] { "details", "errors" })
+            if (error.TryGetProperty(field, out var items) && items.ValueKind == JsonValueKind.Array)
+                foreach (var item in items.EnumerateArray())
+                    if (item.ValueKind == JsonValueKind.Object)
+                    {
+                        var reason = SafeReason(item, "reason");
+                        if (reason.Length > 0) reasons.Add(reason);
+                    }
+
+        // Only a bounded, redacted message and structured reason codes, never raw JSON.
+        var message = error.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String
+            ? msg.GetString() ?? "" : "";
+        foreach (var secret in secrets)
+            if (!string.IsNullOrWhiteSpace(secret)) message = message.Replace(secret, "[redacted]", StringComparison.Ordinal);
+        message = Regex.Replace(message, @"https?://\S+", "[URL redacted]", RegexOptions.IgnoreCase);
+        message = Regex.Replace(message, @"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "[email redacted]");
+        message = Regex.Replace(message, @"[A-Za-z0-9_-]{24,}|\b\d{7,}\b", "[identifier redacted]");
+        message = Regex.Replace(message, @"[\r\n\t\x00-\x1F\x7F]+", " ");
+        if (message.Length > 500) message = message[..500] + ".";
+        var reasonText = reasons.Count == 0 ? "(none)" : string.Join(", ", reasons.Distinct());
+        return $"Google reason: {reasonText}. Message: {message}";
+    }
+    catch { return "Could not safely extract structured Google error."; }
+}
 
 sealed class TestFailure(string message) : Exception(message);
