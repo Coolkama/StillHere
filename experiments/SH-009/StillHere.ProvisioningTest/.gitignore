@@ -12,3 +12,7 @@ sh009-runtime-attempt.json
 sh009-runtime.json
 sh009-timer-attempt.json
 sh009-timer.json
+sh009-pair-attempt.json
+sh009-pair-owner.json
+sh009-pair.json
+sh009-pair-key.dpapi
