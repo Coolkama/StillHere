@@ -1,6 +1,6 @@
 # StillHere — Backend validation register
 
-Updated: 26 December 2026
+Updated: 27 December 2026
 
 | ID | Experiment | Status |
 |---|---|---|
@@ -9,7 +9,7 @@ Updated: 26 December 2026
 | SH-003 | [Scheduled unattended execution](SH-003-Unattended-Execution.md) | Passed (one-off) |
 | SH-004 | [HTTPS API endpoint](SH-004-HTTPS-API.md) | Passed |
 | SH-005 | [C# connectivity](SH-005-CSharp-Connectivity.md) | Passed |
-| SH-006 | Secure authentication and replay protection | Not started |
+| SH-006 | [Secure authentication and replay protection](SH-006-Authentication.md) | Passed (basic tests) |
 | SH-007 | Heartbeat expiry and warning | Not started |
 | SH-008 | Automatic test message release and cancellation | Not started |
 | SH-009 | Personal backend provisioning and OAuth | Not started |
