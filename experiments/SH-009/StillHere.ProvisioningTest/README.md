@@ -1,4 +1,4 @@
-# SH-009B/C - C# provisioning experiment
+# SH-009B/C/D - C# provisioning experiment
 
 This local .NET 9 console utility uses ASP.NET Core only for the ephemeral loopback OAuth callback. No NuGet packages, developer server, service account or paid infrastructure.
 
@@ -33,8 +33,18 @@ dotnet run -- deploy
 
 The tool obtains fresh OAuth consent and verifies the recorded project's title, ID and blank source before allowing mutation. Type `DEPLOY` only if you want to expose the harmless public health endpoint. It uploads a manifest and `doGet`, creates a version and deployment, verifies the returned web app configuration, and calls the `/exec` endpoint without credentials or cookies. No email, trigger or personal data is involved. The deployment identifier and URL are recorded only in local app data, not stdout or Git. If any operation is ambiguous or fails, inspect the remote project before deciding how to resume; an attempt marker prevents duplicate deployments or versions.
 
+### SH-009D - upgrade the same deployment
+
+After SH-009C succeeds:
+
+```powershell
+dotnet run -- upgrade
+```
+
+The client verifies the existing test project, unmodified source and original deployment. Type `UPGRADE` to upload health JSON version 0.0.2, create a new immutable script version and update the existing deployment in place. The test verifies that the deployment identifier, public endpoint URL and permissions are unchanged and that an anonymous GET to the original URL returns the new version. No new deployment is created. An attempt marker prevents blind retries after a partial or ambiguous result.
+
 No credentials or access tokens are written by this app or logged. The app requests online access only; no refresh token is needed. If the result is ambiguous, check the account dashboard before retrying. For test account cleanup, remove the disposable project in the owner account and only then remove the local state record. Do not delete other projects.
 
 ## Status
 
-SH-009B passed: the user confirmed successful OAuth, successful automated project creation and the created project appearing in their Apps Script account. SH-009C live deployment remains pending. Windows is an initial management API test platform; Android OAuth integration remains separate.
+SH-009B passed: the user confirmed successful OAuth, successful automated project creation and the created project appearing in their Apps Script account. SH-009C passed: user observed source upload, version 1, deployment, expected anonymous owner execution configuration and valid anonymous health JSON. SH-009D live upgrade remains pending. Windows is an initial management API test platform; Android OAuth integration remains separate.
