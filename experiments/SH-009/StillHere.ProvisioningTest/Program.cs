@@ -17,7 +17,7 @@ const string GoogleAuth = "https://accounts.google.com/o/oauth2/v2/auth";
 const string GoogleToken = "https://oauth2.googleapis.com/token";
 const string ScriptProjects = "https://script.googleapis.com/v1/projects";
 
-// SH-009B/C: create a blank test project, then separately deploy a harmless health endpoint.
+// SH-009B/C/D: create, deploy and upgrade a harmless health endpoint in an isolated test project.
 // No mail, triggers, refresh-token storage or modification of other projects.
 var stateDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
     "StillHere", "ProvisioningTest");
@@ -26,18 +26,24 @@ var statePath = Path.Combine(stateDirectory, "sh009-state.json");
 try
 {
     bool deploy = args.Length > 0 && args[0].Equals("deploy", StringComparison.OrdinalIgnoreCase);
-    var credentialArgs = deploy ? args.Skip(1).ToArray() : args;
-    Console.WriteLine(deploy ? "StillHere - SH-009C: deploy harmless health endpoint"
+    bool upgrade = args.Length > 0 && args[0].Equals("upgrade", StringComparison.OrdinalIgnoreCase);
+    var credentialArgs = deploy || upgrade ? args.Skip(1).ToArray() : args;
+    Console.WriteLine(upgrade ? "StillHere - SH-009D: upgrade the existing deployment" :
+        deploy ? "StillHere - SH-009C: deploy harmless health endpoint"
         : "StillHere - SH-009B: create an isolated backend");
-    if (!deploy && File.Exists(statePath))
+    if (!deploy && !upgrade && File.Exists(statePath))
     {
         Console.WriteLine("A test project is recorded locally. Run with the deploy argument for SH-009C.");
         return 1;
     }
-    if (deploy && !File.Exists(statePath))
+    if ((deploy || upgrade) && !File.Exists(statePath))
         throw new TestFailure("No locally recorded SH-009B project. Run the create test first.");
     if (deploy && File.Exists(Path.Combine(stateDirectory, "sh009-deploy-attempt.json")))
         throw new TestFailure("A deployment attempt has already been recorded. Inspect it before retrying.");
+    if (upgrade && !File.Exists(Path.Combine(stateDirectory, "sh009-deployment.json")))
+        throw new TestFailure("No locally recorded SH-009C deployment. Run the deployment test first.");
+    if (upgrade && File.Exists(Path.Combine(stateDirectory, "sh009-upgrade-attempt.json")))
+        throw new TestFailure("An upgrade attempt has already been recorded. Inspect it before retrying.");
 
     if (credentialArgs.Length == 0)
         Console.Write("Enter the local path to your downloaded OAuth credentials JSON: ");
@@ -142,6 +148,9 @@ try
     if (deploy)
         return await DeployHealthEndpoint(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state]);
+    if (upgrade)
+        return await UpgradeHealthEndpoint(http, token, statePath, stateDirectory,
+            [token, clientId, clientSecret, authCode, verifier, state]);
 
     var title = $"StillHere-Provisioned-Test-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{RandomNumberGenerator.GetHexString(6)}";
     Console.WriteLine($"A new blank Apps Script project will be created: {title}");
@@ -240,17 +249,7 @@ static async Task<int> DeployHealthEndpoint(HttpClient http, string token, strin
         runtimeVersion = "V8",
         webapp = new { access = "ANYONE_ANONYMOUS", executeAs = "USER_DEPLOYING" }
     });
-    const string source = """
-        function doGet() {
-          return ContentService.createTextOutput(JSON.stringify({
-            success: true,
-            service: 'StillHere',
-            stage: 'SH-009C',
-            version: '0.0.1',
-            timestamp: new Date().toISOString()
-          })).setMimeType(ContentService.MimeType.JSON);
-        }
-        """;
+    var source = HealthSource("0.0.1");
     using var uploaded = await GoogleRequest(http, token, HttpMethod.Put, projectUrl + "/content", new
     {
         files = new[]
@@ -320,6 +319,124 @@ static async Task<int> DeployHealthEndpoint(HttpClient http, string token, strin
     Console.WriteLine("PASS: anonymous GET returned the expected StillHere health JSON (no Google credentials used).");
     Console.WriteLine("SH-009C complete. No mail, triggers or real data were used.");
     return 0;
+}
+
+static string HealthSource(string version) => $$"""
+    function doGet() {
+      return ContentService.createTextOutput(JSON.stringify({
+        success: true,
+        service: 'StillHere',
+        stage: 'SH-009C',
+        version: '{{version}}',
+        timestamp: new Date().toISOString()
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+    """;
+
+static async Task<int> UpgradeHealthEndpoint(HttpClient http, string token, string statePath,
+    string stateDirectory, string?[] sensitive)
+{
+    using var localState = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
+    using var deploymentState = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, "sh009-deployment.json")));
+    var scriptId = localState.RootElement.GetProperty("scriptId").GetString() ?? "";
+    var title = localState.RootElement.GetProperty("title").GetString() ?? "";
+    var d = deploymentState.RootElement;
+    var deploymentId = d.GetProperty("deploymentId").GetString() ?? "";
+    var originalUrl = d.GetProperty("publicUrl").GetString() ?? "";
+    var originalVersion = d.GetProperty("versionNumber").GetInt32();
+    if (!Regex.IsMatch(scriptId, @"^[A-Za-z0-9_-]{10,200}$") ||
+        !Regex.IsMatch(deploymentId, @"^[A-Za-z0-9_-]{10,200}$") ||
+        !title.StartsWith("StillHere-Provisioned-Test-", StringComparison.Ordinal) ||
+        d.GetProperty("scriptId").GetString() != scriptId || originalVersion < 1 ||
+        d.GetProperty("access").GetString() != "ANYONE_ANONYMOUS" ||
+        d.GetProperty("executeAs").GetString() != "USER_DEPLOYING" ||
+        !Uri.TryCreate(originalUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+        uri.Host != "script.google.com" || !uri.AbsolutePath.EndsWith("/exec", StringComparison.Ordinal))
+        throw new TestFailure("The local deployment record does not identify the expected isolated test web app.");
+
+    var projectUrl = "https://script.googleapis.com/v1/projects/" + Uri.EscapeDataString(scriptId);
+    var deploymentUrl = projectUrl + "/deployments/" + Uri.EscapeDataString(deploymentId);
+    string?[] redactions = [.. sensitive, scriptId, deploymentId, originalUrl];
+    using var metadata = await GoogleRequest(http, token, HttpMethod.Get, projectUrl, null, "Read test project", redactions);
+    if (metadata.RootElement.GetProperty("title").GetString() != title || metadata.RootElement.GetProperty("scriptId").GetString() != scriptId)
+        throw new TestFailure("Google project metadata does not match the local test project.");
+    using var existingDeployment = await GoogleRequest(http, token, HttpMethod.Get, deploymentUrl, null, "Inspect existing deployment", redactions);
+    if (existingDeployment.RootElement.GetProperty("deploymentId").GetString() != deploymentId ||
+        existingDeployment.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != originalVersion ||
+        !HasSameWebEntryPoint(existingDeployment.RootElement, originalUrl))
+        throw new TestFailure("The existing deployment changed since SH-009C. Refusing to upgrade it automatically.");
+
+    using var current = await GoogleRequest(http, token, HttpMethod.Get, projectUrl + "/content", null, "Inspect current source", redactions);
+    var files = current.RootElement.GetProperty("files").EnumerateArray().ToArray();
+    if (files.Length != 2) throw new TestFailure("Unexpected source-file count. Refusing to overwrite changes.");
+    var manifest = files.Single(f => f.GetProperty("name").GetString() == "appsscript" && f.GetProperty("type").GetString() == "JSON").GetProperty("source").GetString()!;
+    var oldSource = files.Single(f => f.GetProperty("name").GetString() == "Code" && f.GetProperty("type").GetString() == "SERVER_JS").GetProperty("source").GetString()!;
+    if (oldSource.Replace("\r\n", "\n").Trim() != HealthSource("0.0.1").Replace("\r\n", "\n").Trim())
+        throw new TestFailure("The health endpoint was edited since SH-009C. Refusing to overwrite it.");
+    using var manifestJson = JsonDocument.Parse(manifest);
+    var web = manifestJson.RootElement.GetProperty("webapp");
+    if (web.GetProperty("access").GetString() != "ANYONE_ANONYMOUS" || web.GetProperty("executeAs").GetString() != "USER_DEPLOYING")
+        throw new TestFailure("Manifest web app configuration changed. Refusing to overwrite it.");
+
+    Console.WriteLine($"Verified the original project, source and deployment (version {originalVersion}).");
+    Console.WriteLine("This will update the health JSON version to 0.0.2 and repoint the existing deployment, without creating a new deployment.");
+    Console.Write("Type UPGRADE to proceed (anything else cancels): ");
+    if (!string.Equals(Console.ReadLine()?.Trim(), "UPGRADE", StringComparison.Ordinal))
+    { Console.WriteLine("Cancelled. No project content changed."); return 0; }
+
+    await using (var attempt = new FileStream(Path.Combine(stateDirectory, "sh009-upgrade-attempt.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(attempt, new { title, originalVersion, startedUtc = DateTimeOffset.UtcNow });
+    using var uploaded = await GoogleRequest(http, token, HttpMethod.Put, projectUrl + "/content", new
+    {
+        files = new[] { new { name = "appsscript", type = "JSON", source = manifest },
+                        new { name = "Code", type = "SERVER_JS", source = HealthSource("0.0.2") } }
+    }, "Upload upgraded health source", redactions);
+    Console.WriteLine("PASS: revised health source uploaded.");
+    using var version = await GoogleRequest(http, token, HttpMethod.Post, projectUrl + "/versions",
+        new { description = "SH-009D health endpoint v2" }, "Create upgrade version", redactions);
+    var versionNumber = version.RootElement.GetProperty("versionNumber").GetInt32();
+    if (versionNumber <= originalVersion) throw new TestFailure("Google did not return a newer version number.");
+    Console.WriteLine($"PASS: version {versionNumber} created.");
+
+    using var updated = await GoogleRequest(http, token, HttpMethod.Put, deploymentUrl, new
+    {
+        deploymentConfig = new { scriptId, versionNumber, manifestFileName = "appsscript", description = "SH-009D health endpoint upgrade" }
+    }, "Update existing deployment", redactions);
+    if (updated.RootElement.GetProperty("deploymentId").GetString() != deploymentId ||
+        updated.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != versionNumber ||
+        !HasSameWebEntryPoint(updated.RootElement, originalUrl))
+        throw new TestFailure("Updated deployment response did not confirm identical deployment ID, URL and configuration. Inspect before retrying.");
+    await using (var record = new FileStream(Path.Combine(stateDirectory, "sh009-upgrade.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(record, new { scriptId, deploymentId, originalVersion, versionNumber, publicUrl = originalUrl });
+    Console.WriteLine("PASS: existing deployment updated; deployment ID and /exec URL are unchanged.");
+
+    using var health = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true, UseCookies = false })
+    { Timeout = TimeSpan.FromSeconds(60) };
+    using var response = await health.GetAsync(uri);
+    if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "application/json")
+        throw new TestFailure("Anonymous GET did not return the expected JSON. Inspect the deployment before retrying.");
+    using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    var root = json.RootElement;
+    if (!root.TryGetProperty("success", out var ok) || ok.ValueKind != JsonValueKind.True ||
+        !root.TryGetProperty("service", out var service) || service.GetString() != "StillHere" ||
+        !root.TryGetProperty("version", out var v) || v.GetString() != "0.0.2")
+        throw new TestFailure("The original endpoint did not yet return version 0.0.2. Inspect propagation before retrying.");
+    Console.WriteLine("PASS: anonymous GET to the original /exec URL returned the upgraded health JSON (0.0.2).");
+    Console.WriteLine("SH-009D complete. No new deployment, emails or triggers were created.");
+    return 0;
+}
+
+static bool HasSameWebEntryPoint(JsonElement deployment, string originalUrl)
+{
+    if (!deployment.TryGetProperty("entryPoints", out var entries) || entries.ValueKind != JsonValueKind.Array) return false;
+    foreach (var entry in entries.EnumerateArray())
+        if (entry.TryGetProperty("entryPointType", out var type) && type.GetString() == "WEB_APP" &&
+            entry.TryGetProperty("webApp", out var web) &&
+            web.TryGetProperty("url", out var url) && url.GetString() == originalUrl &&
+            web.TryGetProperty("entryPointConfig", out var config) &&
+            config.TryGetProperty("access", out var access) && access.GetString() == "ANYONE_ANONYMOUS" &&
+            config.TryGetProperty("executeAs", out var executeAs) && executeAs.GetString() == "USER_DEPLOYING") return true;
+    return false;
 }
 
 static async Task<JsonDocument> GoogleRequest(HttpClient http, string token, HttpMethod method,
