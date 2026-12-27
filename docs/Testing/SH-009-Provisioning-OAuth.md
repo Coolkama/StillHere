@@ -22,7 +22,7 @@ Prove that a local client can provision a new standalone Google Apps Script back
 | Step | Test | Status |
 |---|---|---|
 | SH-009A | Enable account-level Apps Script API access; create isolated OAuth test client with only two management scopes | Configured — owner confirmed account/API activation and desktop client download; console showed External/Testing, one test user and both scopes classified sensitive (not restricted) |
-| SH-009B | Authenticate using local C# desktop client and create new standalone test project in user's account | In progress — [test client](../../experiments/SH-009/StillHere.ProvisioningTest/README.md) built on .NET 9.0.321, 0 warnings/errors; live OAuth and project creation pending |
+| SH-009B | Authenticate using local C# desktop client and create new standalone test project in user's account | In progress — [test client](../../experiments/SH-009/StillHere.ProvisioningTest/README.md) built on .NET 9.0.321, 0 warnings/errors; owner observed successful browser OAuth, token exchange and both scopes granted; first project create returned HTTP 403; diagnosis pending |
 | SH-009C | Upload harmless JSON health endpoint and manifest, create version and deploy; verify actual entry point and anonymous behaviour | Pending |
 | SH-009D | Update the existing deployment to a second version; verify URL stability | Pending |
 | SH-009E | Verify separate owner runtime consent, fresh secure pairing and one-off trigger/email to owner only | Pending |
