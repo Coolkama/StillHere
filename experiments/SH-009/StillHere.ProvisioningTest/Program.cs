@@ -27,16 +27,18 @@ try
 {
     bool deploy = args.Length > 0 && args[0].Equals("deploy", StringComparison.OrdinalIgnoreCase);
     bool upgrade = args.Length > 0 && args[0].Equals("upgrade", StringComparison.OrdinalIgnoreCase);
-    var credentialArgs = deploy || upgrade ? args.Skip(1).ToArray() : args;
-    Console.WriteLine(upgrade ? "StillHere - SH-009D: upgrade the existing deployment" :
+    bool runtime = args.Length > 0 && args[0].Equals("runtime", StringComparison.OrdinalIgnoreCase);
+    var credentialArgs = deploy || upgrade || runtime ? args.Skip(1).ToArray() : args;
+    Console.WriteLine(runtime ? "StillHere - SH-009E1: owner-only runtime consent test" :
+        upgrade ? "StillHere - SH-009D: upgrade the existing deployment" :
         deploy ? "StillHere - SH-009C: deploy harmless health endpoint"
         : "StillHere - SH-009B: create an isolated backend");
-    if (!deploy && !upgrade && File.Exists(statePath))
+    if (!deploy && !upgrade && !runtime && File.Exists(statePath))
     {
         Console.WriteLine("A test project is recorded locally. Run with the deploy argument for SH-009C.");
         return 1;
     }
-    if ((deploy || upgrade) && !File.Exists(statePath))
+    if ((deploy || upgrade || runtime) && !File.Exists(statePath))
         throw new TestFailure("No locally recorded SH-009B project. Run the create test first.");
     if (deploy && File.Exists(Path.Combine(stateDirectory, "sh009-deploy-attempt.json")))
         throw new TestFailure("A deployment attempt has already been recorded. Inspect it before retrying.");
@@ -44,6 +46,10 @@ try
         throw new TestFailure("No locally recorded SH-009C deployment. Run the deployment test first.");
     if (upgrade && File.Exists(Path.Combine(stateDirectory, "sh009-upgrade-attempt.json")))
         throw new TestFailure("An upgrade attempt has already been recorded. Inspect it before retrying.");
+    if (runtime && !File.Exists(Path.Combine(stateDirectory, "sh009-upgrade.json")))
+        throw new TestFailure("No recorded SH-009D upgrade. Complete that test first.");
+    if (runtime && File.Exists(Path.Combine(stateDirectory, "sh009-runtime-attempt.json")))
+        throw new TestFailure("A runtime deployment attempt already exists. Inspect it before retrying.");
 
     if (credentialArgs.Length == 0)
         Console.Write("Enter the local path to your downloaded OAuth credentials JSON: ");
@@ -150,6 +156,9 @@ try
             [token, clientId, clientSecret, authCode, verifier, state]);
     if (upgrade)
         return await UpgradeHealthEndpoint(http, token, statePath, stateDirectory,
+            [token, clientId, clientSecret, authCode, verifier, state]);
+    if (runtime)
+        return await PrepareRuntimeConsent(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state]);
 
     var title = $"StillHere-Provisioned-Test-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{RandomNumberGenerator.GetHexString(6)}";
@@ -437,6 +446,120 @@ static bool HasSameWebEntryPoint(JsonElement deployment, string originalUrl)
             config.TryGetProperty("access", out var access) && access.GetString() == "ANYONE_ANONYMOUS" &&
             config.TryGetProperty("executeAs", out var executeAs) && executeAs.GetString() == "USER_DEPLOYING") return true;
     return false;
+}
+
+static async Task<int> PrepareRuntimeConsent(HttpClient http, string token, string statePath,
+    string stateDirectory, string?[] sensitive)
+{
+    using var local = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
+    using var upgrade = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, "sh009-upgrade.json")));
+    var record = upgrade.RootElement;
+    var scriptId = local.RootElement.GetProperty("scriptId").GetString() ?? "";
+    var title = local.RootElement.GetProperty("title").GetString() ?? "";
+    var publicDeploymentId = record.GetProperty("deploymentId").GetString() ?? "";
+    var publicUrl = record.GetProperty("publicUrl").GetString() ?? "";
+    var publicVersion = record.GetProperty("versionNumber").GetInt32();
+    if (!Regex.IsMatch(scriptId, @"^[A-Za-z0-9_-]{10,200}$") || !Regex.IsMatch(publicDeploymentId, @"^[A-Za-z0-9_-]{10,200}$") ||
+        title.StartsWith("StillHere-Provisioned-Test-", StringComparison.Ordinal) == false ||
+        record.GetProperty("scriptId").GetString() != scriptId || !GoogleExecUrl(publicUrl, out var publicUri))
+        throw new TestFailure("Local record does not match the isolated upgraded test project.");
+    var projectUrl = "https://script.googleapis.com/v1/projects/" + Uri.EscapeDataString(scriptId);
+    string?[] redactions = [.. sensitive, scriptId, publicDeploymentId, publicUrl];
+    using var metadata = await GoogleRequest(http, token, HttpMethod.Get, projectUrl, null, "Read test project", redactions);
+    if (metadata.RootElement.GetProperty("title").GetString() != title || metadata.RootElement.GetProperty("scriptId").GetString() != scriptId)
+        throw new TestFailure("Google's test project metadata does not match the local record.");
+    using var deployment = await GoogleRequest(http, token, HttpMethod.Get, projectUrl + "/deployments/" + Uri.EscapeDataString(publicDeploymentId), null, "Inspect current public deployment", redactions);
+    if (deployment.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != publicVersion ||
+        !HasSameWebEntryPoint(deployment.RootElement, publicUrl))
+        throw new TestFailure("The public deployment changed unexpectedly. Refusing to alter the test project.");
+    using var current = await GoogleRequest(http, token, HttpMethod.Get, projectUrl + "/content", null, "Inspect HEAD source", redactions);
+    var files = current.RootElement.GetProperty("files").EnumerateArray().ToArray();
+    if (files.Length != 2) throw new TestFailure("Unexpected source-file count. Refusing to overwrite changes.");
+    var currentSource = files.Single(f => f.GetProperty("name").GetString() == "Code" && f.GetProperty("type").GetString() == "SERVER_JS").GetProperty("source").GetString()!;
+    if (currentSource.Replace("\r\n", "\n").Trim() != HealthSource("0.0.2").Replace("\r\n", "\n").Trim())
+        throw new TestFailure("The original health source has been edited. Refusing to replace it.");
+
+    Console.WriteLine("Verified the upgraded public version and untouched test source.");
+    Console.WriteLine("This stages a separate, owner-only consent web app requesting permission to check email quota, identify its owner and inspect triggers.");
+    Console.WriteLine("It will not send any email, install triggers or change the existing public deployment.");
+    Console.Write("Type RUNTIME to proceed (anything else cancels): ");
+    if (!string.Equals(Console.ReadLine()?.Trim(), "RUNTIME", StringComparison.Ordinal))
+    { Console.WriteLine("Cancelled. No project content changed."); return 0; }
+    await using (var attempt = new FileStream(Path.Combine(stateDirectory, "sh009-runtime-attempt.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(attempt, new { title, startedUtc = DateTimeOffset.UtcNow });
+
+    var manifest = JsonSerializer.Serialize(new
+    {
+        timeZone = "Europe/London", exceptionLogging = "STACKDRIVER", runtimeVersion = "V8",
+        oauthScopes = new[] { "https://www.googleapis.com/auth/script.send_mail", "https://www.googleapis.com/auth/script.scriptapp", "https://www.googleapis.com/auth/userinfo.email" },
+        webapp = new { access = "MYSELF", executeAs = "USER_ACCESSING" }
+    });
+    const string source = """
+        function doGet() {
+          var ownerAvailable = Boolean(Session.getEffectiveUser().getEmail());
+          var quota = MailApp.getRemainingDailyQuota();
+          var triggerCount = ScriptApp.getProjectTriggers().length;
+          return ContentService.createTextOutput(JSON.stringify({
+            success: ownerAvailable, stage: 'SH-009E1', ownerIdentityAvailable: ownerAvailable,
+            mailQuotaAvailable: quota > 0, triggerAccess: true, existingTriggers: triggerCount
+          })).setMimeType(ContentService.MimeType.JSON);
+        }
+        """;
+    using var uploaded = await GoogleRequest(http, token, HttpMethod.Put, projectUrl + "/content", new
+    {
+        files = new[] { new { name = "appsscript", type = "JSON", source = manifest }, new { name = "Code", type = "SERVER_JS", source } }
+    }, "Upload owner-only runtime test", redactions);
+    Console.WriteLine("PASS: runtime test uploaded to HEAD; public deployment has not been updated.");
+    using var version = await GoogleRequest(http, token, HttpMethod.Post, projectUrl + "/versions",
+        new { description = "SH-009E1 owner-only consent test" }, "Create owner-only runtime version", redactions);
+    var versionNumber = version.RootElement.GetProperty("versionNumber").GetInt32();
+    if (versionNumber <= publicVersion) throw new TestFailure("No newer runtime test version returned.");
+    Console.WriteLine($"PASS: runtime consent version {versionNumber} created.");
+    using var ownerDeployment = await GoogleRequest(http, token, HttpMethod.Post, projectUrl + "/deployments",
+        new { versionNumber, manifestFileName = "appsscript", description = "SH-009E1 owner-only runtime consent" }, "Create owner-only setup deployment", redactions);
+    var ownerId = ownerDeployment.RootElement.GetProperty("deploymentId").GetString() ?? "";
+    string? ownerUrl = null;
+    string? access = null;
+    string? executeAs = null;
+    if (ownerDeployment.RootElement.TryGetProperty("entryPoints", out var entries) && entries.ValueKind == JsonValueKind.Array)
+        foreach (var entry in entries.EnumerateArray())
+            if (entry.TryGetProperty("entryPointType", out var type) && type.GetString() == "WEB_APP" && entry.TryGetProperty("webApp", out var app))
+            {
+                ownerUrl = app.TryGetProperty("url", out var u) ? u.GetString() : null;
+                if (app.TryGetProperty("entryPointConfig", out var config))
+                { access = config.TryGetProperty("access", out var a) ? a.GetString() : null; executeAs = config.TryGetProperty("executeAs", out var e) ? e.GetString() : null; }
+                break;
+            }
+    await using (var entryFile = new FileStream(Path.Combine(stateDirectory, "sh009-runtime.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(entryFile, new { scriptId, ownerDeploymentId = ownerId, ownerUrl, versionNumber, access, executeAs, publicDeploymentId, publicUrl, publicVersion });
+    if (string.IsNullOrEmpty(ownerId) || ownerId == publicDeploymentId || ownerUrl == publicUrl || access != "MYSELF" || executeAs != "USER_ACCESSING" || !GoogleExecUrl(ownerUrl, out var ownerUri))
+        throw new TestFailure("Owner-only deployment configuration was not confirmed. Do not open it; inspect Google deployment details.");
+    Console.WriteLine("PASS: Google confirms separate owner-only setup deployment, executing as the accessing owner.");
+
+    using var anonymous = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(60) };
+    using var privateCheck = await anonymous.GetAsync(ownerUri);
+    if (privateCheck.IsSuccessStatusCode && privateCheck.Content.Headers.ContentType?.MediaType == "application/json")
+        throw new TestFailure("Owner-only endpoint unexpectedly returned JSON to an anonymous caller. Inspect permissions before using it.");
+    Console.WriteLine("PASS: owner-only consent endpoint did not return JSON to an anonymous request.");
+    using var publicCheck = await anonymous.GetAsync(publicUri);
+    if (!publicCheck.IsSuccessStatusCode || publicCheck.Content.Headers.ContentType?.MediaType != "application/json")
+        throw new TestFailure("Existing public health endpoint did not return JSON. Inspect before proceeding.");
+    using var publicJson = JsonDocument.Parse(await publicCheck.Content.ReadAsStringAsync());
+    if (!publicJson.RootElement.TryGetProperty("version", out var v) || v.GetString() != "0.0.2")
+        throw new TestFailure("Existing public endpoint no longer reports version 0.0.2. Inspect before proceeding.");
+    Console.WriteLine("PASS: original public /exec deployment still returns version 0.0.2.");
+    Console.WriteLine("Opening the owner-only setup page. If Google asks, consent to the separate Apps Script runtime permissions. No email or trigger will be created.");
+    Process.Start(new ProcessStartInfo(ownerUri.AbsoluteUri) { UseShellExecute = true });
+    Console.WriteLine("Report the status shown in the browser, without posting its address bar or any credentials.");
+    return 0;
+}
+
+static bool GoogleExecUrl(string? url, out Uri uri)
+{
+    if (Uri.TryCreate(url, UriKind.Absolute, out var parsed) && parsed.Scheme == Uri.UriSchemeHttps &&
+        parsed.Host == "script.google.com" && parsed.AbsolutePath.EndsWith("/exec", StringComparison.Ordinal))
+    { uri = parsed; return true; }
+    uri = null!; return false;
 }
 
 static async Task<JsonDocument> GoogleRequest(HttpClient http, string token, HttpMethod method,
