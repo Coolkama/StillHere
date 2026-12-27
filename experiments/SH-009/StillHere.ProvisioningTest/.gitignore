@@ -1,0 +1,6 @@
+bin/
+obj/
+*.user
+client_secret*.json
+credentials.json
+sh009-state.json
