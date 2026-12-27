@@ -2,8 +2,34 @@
 
 **Updated:** 27 December 2026 (Europe/London)  
 **Repository:** https://github.com/Coolkama/StillHere (public, main branch)  
-**Status:** Backend feasibility prototype; 8 of the original 9 experiments passed their stated basic criteria. No production app yet.  
-**Next:** SH-009 — personal backend provisioning and OAuth.
+**Status:** Core user-owned backend provisioning feasibility demonstrated; SH-001–008 basic tests and SH-009B–E3/F1 passed. Remaining cleanup and production constraints open. No production app yet.  
+**Next:** SH-010 — private Google Drive storage and ownership.
+
+## Latest checkpoint — after SH-009 core provisioning experiments (27 December 2026)
+
+**Resume here.** The sections below preserve the earlier SH-001–008 handover and original SH-009 plan; their pre-SH-009 status statements are historical. Current evidence: [SH-009 record](docs/Testing/SH-009-Provisioning-OAuth.md), [test register](docs/Testing/Test-Register.md), and [working C# experiment](experiments/SH-009/StillHere.ProvisioningTest/README.md).
+
+### Completed tonight
+
+- The management app has an isolated Cloud project, Apps Script API enabled, External/Testing OAuth consent, owner test account, desktop client and only the two management scopes. Google categorised both scopes as sensitive, not restricted. Google Cloud API enablement and the account-level Apps Script API access toggle are distinct requirements. Initial HTTP 403 was resolved by enabling the account toggle in the account that actually authorised the client.
+- **SH-009B passed**: C# browser PKCE OAuth, token exchange, both scopes granted, automatic creation of a new standalone user-owned isolated Apps Script project.
+- **SH-009C passed**: source/manifest upload, version creation, automatic web deployment (anonymous ingress, owner execution), credential-free JSON GET.
+- **SH-009D passed**: existing deployment upgraded; same deployment ID and /exec URL, anonymous GET returned new version.
+- **SH-009E1 passed**: separate private setup deployment (MYSELF / USER_ACCESSING), existing public URL unchanged; owner browser consent for identity, email sending and unattended execution produced successful runtime permission checks and zero existing triggers. Google displayed unverified-app warnings; public distribution/verification remains unresolved.
+- **SH-009E2 passed**: private setup page installed one one-off trigger without an editor visit, owner closed page, received dummy email, reopened page and observed SENT with zero test triggers. No recurring monitoring is installed.
+- **SH-009E3 passed**: owner-only browser Web Crypto generated a 32-byte key, stored it in private Script Properties, manually transferred it into hidden console entry; Windows DPAPI protection succeeded. Separate public deployment updated in place to HMAC ping; valid request accepted, replay, modified payload/nonce and missing auth rejected.
+- **SH-009F1 passed**: independent new console invocation using saved protected key and endpoint accepted a fresh authenticated ping, no Google OAuth/client credentials/access-token/cookies or browser used. This demonstrates normal device authentication, not long-term grant independence.
+
+### Actual environment and remaining constraints
+
+- The locally compiled Windows test utility lives at `C:\Users\Coolk\Documents\Codex\2026-12-27\new-chat\work\StillHere.ProvisioningTest`; its sanitised source is committed under `experiments/SH-009/StillHere.ProvisioningTest`. .NET SDK 9.0.321, built with zero warnings/errors. Use `dotnet run --no-build --project "<path>" -- ping` for the current authenticated test. The application uses user-specific local AppData records, which are intentionally not in Git; the owner-only setup and public URLs, script IDs, deployment IDs and the locally stored encrypted test key must remain private. Never request or print contents of credentials or key files.
+- Leave both isolated test deployments in place for now. The public one contains harmless authenticated ping/health only; the owner-only one is the pairing UI and cannot pair again implicitly. The prior SH-001–008 backend is separate and unchanged; its exposed test key still needs rotation before sensitive use.
+- No actual heartbeat, message CRUD, real data, daily trigger, storage or release service is deployed in the new project. No production Android client. SH-009 core feasibility is demonstrated at £0 developer infrastructure cost, but formal F cleanup/rollback, management-grant revocation independence, Google OAuth verification and distribution, secure Android storage, recovery/rotation, quota abuse resistance and longevity remain unverified.
+- Production should avoid repeat consent prompts: the test deliberately uses online management OAuth and prompt=consent for provisioning stages; ordinary operation has been shown to work with the paired key only. Consider securely cached management tokens only when needed; don't conflate them with runtime permissions.
+
+### Next experiment
+
+**SH-010 — private Google Drive file storage and ownership.** Preserve the isolated provisioned test project; verify current Drive scope and owner-consent requirements (prefer the narrowest viable scope), then stage a deliberately harmless private file/folder storage test. No real data. Check file ownership, visibility and permissions, and avoid exposing Drive operations on anonymous public ingress. Reuse current test app and records only after validating actual remote state; do not re-run completed provisioning substeps. Defer destructive deployment removal until the disposable backend is no longer needed (SH-024 / remaining SH-009F). Do not mark full SH-009 complete until its remaining criteria are addressed.
 
 ## 1. Purpose and user requirements
 
@@ -127,5 +153,5 @@ Do not introduce real content until the exposed test credential is rotated and a
 - Use the repository as the authoritative development record and refresh this handover when milestones change. The separately downloadable copy can be added to the ChatGPT StillHere project's files to give new sessions context; later sessions should check the repository for newer results.
 - No production deployment has been made. The current prototype code is in the user's editor and local console project. Capture a sanitised export of the actual Code.gs, manifest and C# project before refactoring; compare against test records. The repository test notes identify the tested logic but do not constitute an exact source snapshot.
 
-**Resume point:** SH-008 confirmed and recorded. Start SH-009 by checking the supported OAuth/provisioning flow, then run a safe isolated practical experiment. 
+**Historical resume point (superseded by latest checkpoint above):** SH-008 confirmed and recorded. SH-009 then demonstrated core automated provisioning, runtime consent, unattended delivery and key pairing; resume SH-010. 
 
