@@ -6,3 +6,5 @@ credentials.json
 sh009-state.json
 sh009-deploy-attempt.json
 sh009-deployment.json
+sh009-upgrade-attempt.json
+sh009-upgrade.json
