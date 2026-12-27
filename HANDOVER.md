@@ -1,0 +1,131 @@
+# StillHere — Project handover
+
+**Updated:** 27 December 2026 (Europe/London)  
+**Repository:** https://github.com/Coolkama/StillHere (public, main branch)  
+**Status:** Backend feasibility prototype; 8 of the original 9 experiments passed their stated basic criteria. No production app yet.  
+**Next:** SH-009 — personal backend provisioning and OAuth.
+
+## 1. Purpose and user requirements
+
+StillHere is a digital legacy and continuity application. A user chooses a personal device they regularly use, defines inactivity and grace periods, and prepares individual emails and attachments for selected recipients. If qualifying proof of life ceases, the backend warns the owner, allows time for confirmation, and ultimately releases eligible messages. Missing confirmation is not proof of death. This is not a legally verified will or a substitute for one.
+
+- Trevor is a C#/.NET developer; use British English. Android is the primary target, with Windows optional. Prefer native .NET for Android and a shared .NET core; UI/framework decisions remain open.
+- Absolute developer infrastructure budget: £0. No central StillHere server, paid email service or developer-funded cloud storage.
+- Each user owns their Google Apps Script backend, storage and email account. The app should keep operating independently of the developer and the owner's device.
+- Heartbeats are event-driven and may arrive at any time. Aim for automatic reporting based on meaningful device use, supplemented with explicit identity confirmation as necessary. Do not treat background network traffic, movement or mere device availability as definitive proof of life.
+- The server checks **once daily**, not every 15 minutes. Model inactivity in calendar days using the user's configured time zone; retain full UTC timestamps for auditing. Exact completed-day semantics must be decided before production.
+- Individual recipients, independently configurable messages, attachments and release conditions. No automatic phone unlocking in MVP. A protected digital inheritance vault may be considered later.
+- Minimise false releases; use warnings, grace periods, optional pause/holiday mode, test mode, and eventually trusted-contact safeguards. A new valid proof of life before release should cancel pending release.
+- Build a reusable C# personal-cloud integration layer rather than coupling all Google functionality tightly to StillHere. User-owned backend provisioning may benefit other apps.
+
+## 2. Development environment and actual setup
+
+- Windows 11 desktop, PowerShell 5.1, installed .NET SDK 9.0.321; C# console tests succeeded using standard libraries.
+- Local working directory used: `C:\Users\Coolk\source\repos\StillHere`. The local console project has not been inspected by the assistant or verified to be committed.
+- VS Code C# Dev Kit 11.12.10 injected an MSBuild task requiring System.Runtime 10.0.0.0, causing MSB4062. Workaround: run `dotnet run` in standalone PowerShell (not VS Code terminal). No need to change target framework for the validated console tests.
+- User created an Apps Script standalone project named **StillHere-Test** in their Google account. Editor Code.gs contains progressively appended test functions. The actual editor source has not been exported or compared with repository code.
+- Web app deployment: execute as **Me** (owner), access **Anyone**. Existing deployment updated by Deploy > Manage deployments > Edit > New version; /exec URL remained unchanged. The library URL shown by Google is not the callable HTTP endpoint.
+- The last deployed revision was the SH-006 authentication code. SH-007/008 used manual editor execution of newer functions, without redeploying. Do not assume these functions are exposed by the live API.
+- Deployment URL, deployment ID and API secret are intentionally excluded from all public documentation and this handover. The user can obtain the URL from Manage deployments. **The prototype API secret was pasted into the conversation. Treat it as compromised and rotate it before expanding the API or introducing private data.** Do not ask the user to post any fresh secret.
+- Latest simulated monitoring state: releaseTestMode=true, warningSent=true, releaseSent=true, simulated old heartbeat and warning timestamp. This is dummy state, not a real activated account. No recurring monitoring trigger has been installed as part of the tests; check existing triggers before resetting or installing any further triggers.
+
+## 3. Validated experiments
+
+Authoritative register: [docs/Testing/Test-Register.md](https://github.com/Coolkama/StillHere/blob/main/docs/Testing/Test-Register.md). Each experiment has a separate record.
+
+| ID | Result | Evidence |
+|---|---|---|
+| SH-001 | Passed | MailApp sent an owner-addressed email; first run displayed unverified-app warning and required consent to send email; repeat execution did not ask again. |
+| SH-002 | Passed | ScriptProperties retained a timestamp across independent runs; 22 seconds elapsed calculated correctly. |
+| SH-003 | Passed (one-off) | ScriptApp time-based after(60000) trigger required additional consent. User closed browser and received automatic test email at 23:36 on 26 Dec. Not proof of recurring daily execution or power-off testing. |
+| SH-004 | Passed | Public harmless doGet JSON returned fresh timestamps in normal and InPrivate windows; no new permissions for deployment. |
+| SH-005 | Passed | PowerShell Invoke-RestMethod and C# HttpClient retrieved valid JSON. No Google SDK needed. |
+| SH-006 | Passed (basic) | HTTPS POST protected ping accepted valid HMAC; identical replay, changed payload+nonce with original signature, and missing auth all rejected. |
+| SH-007 | Passed (basic) | Initialisation: 0 days active; simulated 4 days inactivity with 3-day threshold: one warning sent and confirmed; next check suppressed duplicate. |
+| SH-008 | Passed (simulated) | Grace period blocked release, simulated user return cancelled it; second inactivity cycle and simulated expired grace sent exactly one test legacy email. User confirmed two warnings and one legacy email across both sequences. Eleven manual execution checks passed. |
+| SH-009 | Not started | Personal backend provisioning and OAuth investigation/experiment. |
+
+**£0 spent on infrastructure so far.** These are user-observed prototype results, not production security or reliability certification.
+
+## 4. Current technical protocol and business logic
+
+### HTTPS and authenticated request protocol (SH-004–006)
+
+- Public GET returns only success, service=StillHere, version=0.0.1, status=online, timestamp.
+- POST body is JSON with operation, timestamp (integer Unix epoch milliseconds), nonce (32 lowercase hexadecimal characters), payload (JSON encoded as a string), and signature (standard Base64 HMAC-SHA256).
+- Canonical message: operation + newline + decimal timestamp (invariant culture) + newline + nonce + newline + exact payload string. Do not parse/re-serialize payload before validating.
+- Test shared key is a randomly generated 32-byte value encoded as Base64, stored under API_SECRET in Script Properties. The validated implementation uses the **UTF-8 bytes of that Base64 text** for HMAC on both sides, not the decoded raw bytes. C# HMACSHA256 / Apps Script Utilities.computeHmacSha256Signature UTF-8 overload.
+- Timestamp tolerance ±300,000 milliseconds. Validate input types and operation syntax. Compare calculated and supplied signatures; validate time again under script lock and persist one-time NONCE_<nonce> records until request timestamp + tolerance. Expired nonce properties are pruned. Existing code uses a fixed-length XOR comparison as a best-effort comparison, not a proven timing-side-channel guarantee.
+- Only protected operation implemented: ping, returning success=true, authenticated=true, service and timestamp. Unknown operation / unauthorized / request failed return JSON errors; HTTP status alone is not sufficient. ContentService redirects are handled by tested C# and PowerShell clients.
+- Public ingress is intentional for prototype use but exposes execution quota to anonymous requests; HMAC protects operations, not access to the runtime. Investigate alternative ingress/auth and quota exhaustion. The URL is not an authentication credential.
+- Before sensitive operations: rotate secret; distinguish management and heartbeat credentials, secure Android storage and revocation, test stale/future timestamps, payload-only tampering, concurrent replay, malicious/oversized input, retries and quota limits. Do not let a heartbeat credential silently change recipients or release configuration.
+
+### Current lifecycle (SH-007/008)
+
+Script Properties keys: lastHeartbeat, warningAfterDays, monitoringTimeZone, warningSent, warningSentAt, gracePeriodDays, releaseSent, releaseSentAt, releaseTestMode.
+
+Functions currently used in editor:
+- helloStillHere, recordHeartbeat, readHeartbeat, scheduledTest, installTestTrigger, doGet;
+- doPost, authenticateRequest, secureEquals, jsonResponse;
+- initialiseMonitoringTest, simulateInactivity, calendarDayNumber, checkInactivity;
+- initialiseReleaseTest, simulateUserReturn, simulateExpiredGracePeriod, checkMessageRelease.
+
+The prototype uses date ordinal differences (format date as yyyy-MM-dd in the configured time zone, then parse as UTC midnight / 86400000), a 3-day warning threshold, and a 2-day grace period. Test functions backdate the heartbeat by 4 x 24h and warning date by 3 x 24h. Those durations and Europe/London are test settings, not fixed product requirements.
+
+State flow: active -> warning issued after threshold -> grace period from actual warning -> either authenticated heartbeat resets warning/pending release or continued inactivity allows release. Warning and release flags persist and suppress duplicates in normal sequential execution. The release test sends only a dummy message to the script owner's email and requires releaseTestMode=true. Release is one-time in prototype.
+
+**Important:** date difference in the tested code is not necessarily the number of fully completed non-check-in calendar days. Decide whether to exclude the current incomplete day (recommended) and explicitly test midnight, DST, changing zones, missed schedules and exact warning/grace boundaries. Never release immediately simply because an overdue check runs; allow the actual warning/grace period first. Sending and persisting success are not atomic, so a crash can produce duplicate mail. Discuss durability/idempotency, ambiguous send outcomes, and safe recovery instead of claiming exactly-once delivery.
+
+No actual authenticated heartbeat endpoint, saved recipient/message CRUD, attachments, recurring full lifecycle, automatic provisioning or Android client has been implemented/verified yet.
+
+## 5. Proposed architecture (not implemented)
+
+Android and optional Windows -> shared C# core/backend adapter -> HTTPS Apps Script API -> Script Properties (small state) + private Drive folder (messages/attachments) + daily time-driven trigger + MailApp. Independent server timing survives device loss, but Google account health and authorisation need monitoring.
+
+Proposed logical API operations:
+- health.check / heartbeat.record / heartbeat.status
+- settings.get / settings.update
+- messages.list / messages.get / messages.create / messages.update / messages.delete / messages.test
+- attachments.upload / attachments.download / attachments.delete
+- monitoring.pause / monitoring.resume / monitoring.status
+
+Proposed Drive structure: StillHere/messages/<message-id>/message.json and attachments/, plus logs/. Use private folders and explicit IDs/ownership, bounded uploads, validated filenames and attachment references. User-configurable recipient list, subject, body, attachments and per-message release policy. Google's precise scopes, quotas and attachment limits must be verified before implementation. Avoid broad Drive access if a narrower feasible approach exists.
+
+Confidentiality: encryption in transit and at rest; evaluate application-level encryption and key release. An unattended sender must have access to content/decryption keys or use recipient-held keys. Do not claim zero knowledge without a validated design. Avoid plaintext credentials in email. Provide test-only recipients, confirmation, pause, reset and safe failure handling; no real legacy messages until safeguards are proven.
+
+## 6. Next experiment — SH-009 (highest priority)
+
+Investigate and demonstrate a non-technical setup wizard for user-owned backend provisioning on an ordinary Google account, without the developer running infrastructure or requiring a paid subscription.
+
+1. Verify current official Google documentation for Apps Script API enablement, OAuth native-app/browser consent, project creation/update, versions/deployments, and scope/verification requirements. Previous discussion identified manual account-level Apps Script API enablement. Do not promise full automation or fee-free verification until verified.
+2. Determine whether native C# can use a standard OAuth flow with PKCE and appropriate scopes, and how to handle Google Cloud project/client IDs without distributing confidential credentials. Use a separate disposable test backend, not the existing project; keep it disabled for sends except owner-addressed dummy tests.
+3. Attempt creation of a standalone project, upload files/manifest, create version and web app deployment. Verify ownership, access type, returned URL, and persistence of URL during updating.
+4. Determine how the end user authorises MailApp and trigger installation. Apps Script API project/deployment calls do not necessarily grant script runtime permissions or allow remote trigger function execution. Explicitly check whether a standard Cloud project is required for scripts.run and whether its restrictions make that route unsuitable for per-user deployments.
+5. Demonstrate safe provisioning/pairing: bootstrap a fresh unique secret without exposing it in logs or URLs, verify authenticated ping, install a trigger through a supported owner-consented path, test and report. If unavoidable, document the minimal manual step(s) and guided fallback.
+6. Establish upgrade, recovery, uninstallation, duplicate-deployment and trigger-cleanup strategies. Confirm test backend sends only to owner; no real data, no paid services.
+7. Commit evidence, acceptance criteria and remaining blockers. A partial/manual path is still useful; do not mark full automation passed unless proven.
+
+Useful official references (previously consulted; re-check as needed):
+- https://developers.google.com/apps-script/api/concepts
+- https://developers.google.com/apps-script/api/samples/manage
+- https://developers.google.com/apps-script/guides/web
+- https://developers.google.com/apps-script/guides/triggers/installable
+- https://developers.google.com/apps-script/guides/services/quotas
+- https://script.google.com/home/usersettings
+- https://developer.android.com/topic/libraries/architecture/workmanager
+
+## 7. Tests after SH-009
+
+Expanded register includes Drive storage, attachments, message CRUD, multiple recipients, recurring daily monitoring, idempotency, failure handling, privacy and quotas, end-to-end lifecycle. Add concrete boundary and authentication tests, Android proof-of-life/battery/background restrictions, and backend health, recovery, upgrade and service/account longevity tests.
+
+Do not introduce real content until the exposed test credential is rotated and access controls are tested. Real-world inactivity is ambiguous (hospital, travel, device theft, dead battery, OS restrictions); no email should assert death based only on missing heartbeats. The free service may change quotas, revoke consent, suspend an account or fail to execute. Provide visibility and alerts for failures; no unconditional long-term delivery guarantees.
+
+## 8. Working conventions for the next session
+
+- Continue one experiment at a time with Trevor. Provide exact code, manual instructions and expected results; wait for actual evidence before marking passed. Confirm inbox delivery separately from execution logs.
+- Keep the public GitHub repository updated after each experiment, using the current file SHA for updates. Never commit personal recipient details, actual legacy messages, the screen recording, deployment identifiers or credentials.
+- Use the repository as the authoritative development record and refresh this handover when milestones change. The separately downloadable copy can be added to the ChatGPT StillHere project's files to give new sessions context; later sessions should check the repository for newer results.
+- No production deployment has been made. The current prototype code is in the user's editor and local console project. Capture a sanitised export of the actual Code.gs, manifest and C# project before refactoring; compare against test records. The repository test notes identify the tested logic but do not constitute an exact source snapshot.
+
+**Resume point:** SH-008 confirmed and recorded. Start SH-009 by checking the supported OAuth/provisioning flow, then run a safe isolated practical experiment. 
+
