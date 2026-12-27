@@ -14,6 +14,24 @@ Updated: 27 December 2026
 | SH-008 | [Automatic test message release and cancellation](SH-008-Message-Release.md) | Passed (basic simulated lifecycle) |
 | SH-009 | Personal backend provisioning and OAuth | Not started |
 
+| SH-010 | Private Google Drive file storage and ownership | Not started |
+| SH-011 | Attachment upload, retrieval and deletion | Not started |
+| SH-012 | Email delivery with attachments | Not started |
+| SH-013 | Message create/read/update/delete | Not started |
+| SH-014 | Multiple recipients and independent release policies | Not started |
+| SH-015 | Recurring daily monitoring and calendar boundaries | Not started |
+| SH-016 | Durable duplicate-delivery prevention | Not started |
+| SH-017 | Failure recovery, retries and backend health | Not started |
+| SH-018 | Data encryption, key release and privacy | Not started |
+| SH-019 | Quotas, availability and account longevity | Not started |
+| SH-020 | Complete unattended end-to-end simulation | Not started |
+| SH-021 | Authenticated heartbeat and cancellation | Not started |
+| SH-022 | Authentication hardening, rotation, concurrency and abuse resistance | Not started |
+| SH-023 | Android proof-of-life signals and background operation | Not started |
+| SH-024 | Provisioning upgrades, recovery and uninstallation | Not started |
+
+The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. SH-009 is next.
+
 ## Constraints
 Zero developer-funded infrastructure; user-owned backend; test messages only to consenting test recipients; no real legacy messages during prototyping.
 
