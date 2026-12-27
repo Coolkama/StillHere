@@ -4,3 +4,5 @@ obj/
 client_secret*.json
 credentials.json
 sh009-state.json
+sh009-deploy-attempt.json
+sh009-deployment.json
