@@ -21,7 +21,7 @@ Prove that a local client can provision a new standalone Google Apps Script back
 
 | Step | Test | Status |
 |---|---|---|
-| SH-009A | Enable account-level Apps Script API access; create isolated OAuth test client with only two management scopes | Pending |
+| SH-009A | Enable account-level Apps Script API access; create isolated OAuth test client with only two management scopes | In progress — owner confirmed account setting enabled; OAuth client pending |
 | SH-009B | Authenticate using local C# desktop client and create new standalone test project in user's account | Pending |
 | SH-009C | Upload harmless JSON health endpoint and manifest, create version and deploy; verify actual entry point and anonymous behaviour | Pending |
 | SH-009D | Update the existing deployment to a second version; verify URL stability | Pending |
