@@ -1,4 +1,4 @@
-# SH-009B/C/D/E1/E2/E3 - C# provisioning experiment
+# SH-009B/C/D/E1/E2/E3/F1 - C# provisioning experiment
 
 This local .NET 9 console utility uses ASP.NET Core only for the ephemeral loopback OAuth callback. No NuGet packages, developer server, service account or paid infrastructure.
 
@@ -75,8 +75,18 @@ The tool verifies both test deployments and source, then requests confirmation w
 
 After key entry, the tool creates a separate public version containing only a harmless HMAC-authenticated ping and upgrades the existing public deployment in place. It tests valid ping, identical replay, payload/nonce tampering and missing authentication using no Google credentials or cookies. The owner-only pairing deployment remains versioned and separate. No new trigger, email, or message CRUD is introduced. If the result is ambiguous, do not blindly retry; inspect the local and remote records.
 
+### SH-009F1 - normal device operation without OAuth
+
+After SH-009E3 passed, run the following as a completely new process, without supplying a Google credentials file:
+
+```powershell
+dotnet run -- ping
+```
+
+The command reads only the local endpoint record and current-user DPAPI-protected pairing key, creates a fresh signed ping with a new nonce, and uses no Google OAuth credentials, access token, cookie or browser. This demonstrates the separation between provisioning/management access and normal device authentication. It does not prove long-term token or account-grant independence; further revocation, recovery and cleanup tests remain necessary.
+
 No credentials or access tokens are written by this app or logged. The app requests online access only; no refresh token is needed. If the result is ambiguous, check the account dashboard before retrying. For test account cleanup, remove the disposable project in the owner account and only then remove the local state record. Do not delete other projects.
 
 ## Status
 
-SH-009B passed: the user confirmed successful OAuth, successful automated project creation and the created project appearing in their Apps Script account. SH-009C passed: user observed source upload, version 1, deployment, expected anonymous owner execution configuration and valid anonymous health JSON. SH-009D passed: version 2, original deployment ID and URL unchanged, original unauthenticated endpoint returned version 0.0.2. SH-009E1 passed: user consented to script runtime permissions in the owner-only web app and received successful identity, mail quota and trigger-access checks with zero triggers. SH-009E2 passed: owner scheduled one test trigger via the private page, closed it, confirmed inbox delivery, then reopened it and observed `SENT`, `testTriggers: 0`. SH-009E3 pairing remains pending. Windows is an initial management API test platform; Android OAuth integration remains separate.
+SH-009B passed: the user confirmed successful OAuth, successful automated project creation and the created project appearing in their Apps Script account. SH-009C passed: user observed source upload, version 1, deployment, expected anonymous owner execution configuration and valid anonymous health JSON. SH-009D passed: version 2, original deployment ID and URL unchanged, original unauthenticated endpoint returned version 0.0.2. SH-009E1 passed: user consented to script runtime permissions in the owner-only web app and received successful identity, mail quota and trigger-access checks with zero triggers. SH-009E2 passed: owner scheduled one test trigger via the private page, closed it, confirmed inbox delivery, then reopened it and observed `SENT`, `testTriggers: 0`. SH-009E3 passed: private pairing succeeded, local DPAPI protection succeeded, the original public URL accepted a correctly signed ping and rejected identical replay, payload/nonce tampering and missing authentication. SH-009F1 fresh-process ping pending. Windows is an initial management API test platform; Android OAuth integration remains separate.
