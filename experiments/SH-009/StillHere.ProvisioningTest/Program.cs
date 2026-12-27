@@ -25,6 +25,8 @@ var statePath = Path.Combine(stateDirectory, "sh009-state.json");
 
 try
 {
+    if (args.Length == 1 && args[0].Equals("ping", StringComparison.OrdinalIgnoreCase))
+        return await PingSavedDevice(stateDirectory);
     bool deploy = args.Length > 0 && args[0].Equals("deploy", StringComparison.OrdinalIgnoreCase);
     bool upgrade = args.Length > 0 && args[0].Equals("upgrade", StringComparison.OrdinalIgnoreCase);
     bool runtime = args.Length > 0 && args[0].Equals("runtime", StringComparison.OrdinalIgnoreCase);
@@ -837,6 +839,48 @@ static async Task<bool> PingResult(HttpClient client, Uri uri, object body)
     var root = doc.RootElement;
     return root.TryGetProperty("success", out var success) && success.ValueKind == JsonValueKind.True &&
         root.TryGetProperty("authenticated", out var auth) && auth.ValueKind == JsonValueKind.True;
+}
+
+static async Task<int> PingSavedDevice(string stateDirectory)
+{
+    // This branch deliberately never enters the Google OAuth flow or reads its credentials file.
+    Console.WriteLine("StillHere - SH-009F1: normal device authentication using saved key");
+    var stateFile = Path.Combine(stateDirectory, "sh009-pair.json");
+    var protectedKeyFile = Path.Combine(stateDirectory, "sh009-pair-key.dpapi");
+    if (!File.Exists(stateFile) || !File.Exists(protectedKeyFile))
+        throw new TestFailure("No local pairing record and protected key were found. Complete SH-009E3 first.");
+    using var state = JsonDocument.Parse(await File.ReadAllTextAsync(stateFile));
+    var url = state.RootElement.GetProperty("publicUrl").GetString();
+    if (!GoogleExecUrl(url, out var uri)) throw new TestFailure("Recorded public endpoint is not a valid Google /exec URL.");
+    var clear = WindowsDpapi.Unprotect(await File.ReadAllBytesAsync(protectedKeyFile));
+    string secret;
+    try
+    {
+        secret = Encoding.UTF8.GetString(clear);
+        var raw = Convert.FromBase64String(secret);
+        try
+        {
+            if (raw.Length != 32 || Convert.ToBase64String(raw) != secret)
+                throw new TestFailure("Protected local key did not contain a valid test pairing key.");
+        }
+        finally { CryptographicOperations.ZeroMemory(raw); }
+    }
+    finally { CryptographicOperations.ZeroMemory(clear); }
+    const string operation = "ping";
+    const string payload = "{}";
+    var timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    var nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+    var canonical = operation + "\n" + timestamp.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" + nonce + "\n" + payload;
+    var key = Encoding.UTF8.GetBytes(secret);
+    string signature;
+    try { signature = Convert.ToBase64String(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(canonical))); }
+    finally { CryptographicOperations.ZeroMemory(key); }
+    using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(60) };
+    if (!await PingResult(client, uri, new { operation, timestamp, nonce, payload, signature }))
+        throw new TestFailure("Saved-key authenticated ping was rejected.");
+    Console.WriteLine("PASS: saved Windows-protected key decrypted and authenticated ping accepted.");
+    Console.WriteLine("PASS: no OAuth credentials, Google access token, browser consent or cookie was used.");
+    return 0;
 }
 
 static bool GoogleExecUrl(string? url, out Uri uri)
