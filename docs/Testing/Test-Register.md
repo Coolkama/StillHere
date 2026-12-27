@@ -12,7 +12,7 @@ Updated: 27 December 2026
 | SH-006 | [Secure authentication and replay protection](SH-006-Authentication.md) | Passed (basic tests) |
 | SH-007 | [Heartbeat expiry and warning](SH-007-Heartbeat-Expiry.md) | Passed (basic tests) |
 | SH-008 | [Automatic test message release and cancellation](SH-008-Message-Release.md) | Passed (basic simulated lifecycle) |
-| SH-009 | [Personal backend provisioning and OAuth](SH-009-Provisioning-OAuth.md) | In progress (documentation review; practical tests pending) |
+| SH-009 | [Personal backend provisioning and OAuth](SH-009-Provisioning-OAuth.md) | Core feasibility demonstrated (B–E3/F1 passed; F cleanup/rollback and distribution remain open) |
 
 | SH-010 | Private Google Drive file storage and ownership | Not started |
 | SH-011 | Attachment upload, retrieval and deletion | Not started |
@@ -30,7 +30,7 @@ Updated: 27 December 2026
 | SH-023 | Android proof-of-life signals and background operation | Not started |
 | SH-024 | Provisioning upgrades, recovery and uninstallation | Not started |
 
-The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. SH-009 is next.
+The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. Resume SH-010; retain isolated SH-009 test backend until cleanup testing (SH-024).
 
 ## Constraints
 Zero developer-funded infrastructure; user-owned backend; test messages only to consenting test recipients; no real legacy messages during prototyping.
