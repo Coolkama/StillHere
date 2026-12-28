@@ -1,6 +1,6 @@
 # SH-011 — Attachment upload, retrieval and deletion
 
-**Status (28 December 2026): SH-011A prepared; live test pending.** SH-011B authenticated device transport remains unimplemented. SH-010 live folder/file ownership and privacy passed; this test rechecks it and performs independent signed ping before and after private deployment update.
+**Status (28 December 2026): SH-011A live upload, byte-for-byte retrieval and move-to-bin passed; explicit post-removal retrieval-block test pending.** SH-011B authenticated device transport remains unimplemented. SH-010 live folder/file ownership and privacy passed; this test rechecks it and performs independent signed ping before and after private deployment update.
 
 ## SH-011A: owner-only binary round trip
 
@@ -23,6 +23,9 @@ The test uses the advanced Drive service, per-file Drive access and identity sco
 - .NET 9 build PASS, zero errors/warnings.
 - `node AttachmentAssets.test.cjs` PASS: nine mocked-service cases (normal round trip, invalid content, sharing failure, ambiguous create, corrupted download, failed download, wrong target, original storage not verified, wrong owner).
 - SH-010 offline regression tests PASS (six scenarios).
-- Live runtime consent, binary transfer, removal and end-to-end checks: pending. Offline tests do not prove actual Apps Script/Drive behavior.
+- Live owner-only runtime: user reported `STORED` with `attachmentPrivate: true`, `byteCount: 256`, `originalStorageVerified: true`.
+- Live retrieval: `VERIFIED`, `serverBytesMatch: true`, `browserBytesMatch: true`, `byteCount: 256`, original storage verified.
+- Live move-to-bin: `TRASHED`, `attachmentTrashed: true`, `serverBytesMatch: true`, `originalStorageVerified: true`. Repeated reported status remained `TRASHED`; `retrievalBlockedAfterRemoval: false` means the explicit retrieval-block check has not yet been recorded, not that access succeeded.
+- Pending: explicit **Verify retrieval is blocked** action, durable final PASS and console confirmation of saved-key ping before/after deployment. No unrelated file mutation is reported.
 
 No message delivery, personal content, recurring monitoring, or unrestricted Drive endpoint is activated.
