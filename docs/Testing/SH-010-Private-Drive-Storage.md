@@ -1,6 +1,6 @@
 # SH-010 — private Google Drive storage and ownership
 
-**Status (28 December 2026): prepared; live practical test pending.** The .NET 9 build succeeded with zero warnings and errors. Six offline scenarios passed against mocked Google services, not real Drive.
+**Status (28 December 2026): live ownership and privacy check passed; persistence and independent authenticated ping checks pending.** The .NET 9 build succeeded with zero warnings and errors. Six offline scenarios passed against mocked Google services. The owner-only live setup page returned `PASS` after creating the dummy folder and file.
 
 ## Purpose and boundaries
 
@@ -24,7 +24,8 @@ Extend the existing isolated SH-009 backend without creating a new Apps Script p
 
 - Local .NET build: PASS (0 errors, 0 warnings).
 - Offline script logic: PASS (six scenarios).
-- Live deployment, Drive ownership, sharing, scope and re-open checks: pending.
+- Live private storage creation and API ownership/sharing checks: PASS. User-reported status JSON named `StillHere SH-010 Test Storage` and `SH-010-test.txt`. Both objects had `ownedByMe`, `ownerMatches`, `onlyOwner`, `expectedName`, `expectedType`, `expectedParent`, `notTrashed`, and `verified` true; both had `permissionCount: 1`. The deployed storage code requested per-file Drive access and owner identity, and demonstrated successful creation and metadata/permission inspection. No raw identifiers or personal information recorded.
+- Reopen/status persistence and independent My Drive sharing inspection: pending.
 - Independent signed ping after this change: pending.
 
 If a write fails or is uncertain, inspect the isolated backend and owner's test folder; do not repeat creation or delete other files.
