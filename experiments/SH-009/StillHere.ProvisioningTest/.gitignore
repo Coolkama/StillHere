@@ -22,3 +22,7 @@ sh010-storage.json
 
 sh011-attachment-attempt.json
 sh011-attachment.json
+
+sh011b-device-deploy-attempt.json
+sh011b-device.json
+sh011b-device-test-attempt.json
