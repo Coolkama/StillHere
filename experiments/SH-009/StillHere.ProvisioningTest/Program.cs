@@ -52,6 +52,14 @@ try
     { Console.Write(DeliveryLedgerAssets.Source); return 0; }
     if (args.Length == 1 && args[0].Equals("dump-recovery-test-source", StringComparison.OrdinalIgnoreCase))
     { Console.Write(RecoveryAssets.Source); return 0; }
+    if (args.Length == 1 && args[0].Equals("dump-integrated-public-source", StringComparison.OrdinalIgnoreCase))
+    { Console.Write(IntegratedAssets.PublicSource); return 0; }
+    if (args.Length == 1 && args[0].Equals("dump-integrated-private-source", StringComparison.OrdinalIgnoreCase))
+    { Console.Write(IntegratedAssets.PrivateSource); return 0; }
+    if (args.Length == 1 && args[0].Equals("integrated-crypto-local", StringComparison.OrdinalIgnoreCase))
+    { IntegratedClient.LocalCryptoTest(); return 0; }
+    if (args.Length == 1 && new[]{"integrated-test","integrated-status","integrated-finish"}.Contains(args[0],StringComparer.OrdinalIgnoreCase))
+        return await IntegratedClient.Run(stateDirectory,args[0].ToLowerInvariant());
     if (args.Length == 1 && (args[0].Equals("recipients-test", StringComparison.OrdinalIgnoreCase) || args[0].Equals("recipients-status", StringComparison.OrdinalIgnoreCase)))
         return await DeviceAttachmentClient.Run(stateDirectory, args[0].Equals("recipients-status", StringComparison.OrdinalIgnoreCase), recipients: true);
     bool recipientRecovery = args.Length > 0 && args[0].Equals("recipients-recover", StringComparison.OrdinalIgnoreCase);
@@ -59,7 +67,8 @@ try
     bool monitoringRecurring = args.Length > 0 && args[0].Equals("monitoring-recurring-deploy", StringComparison.OrdinalIgnoreCase);
     bool deliveryLedger = args.Length > 0 && args[0].Equals("ledger-deploy", StringComparison.OrdinalIgnoreCase);
     bool recoveryProbe = args.Length > 0 && args[0].Equals("recovery-probe-deploy", StringComparison.OrdinalIgnoreCase);
-    bool monitoring = recoveryProbe || deliveryLedger || monitoringRecurring || monitoringDiagnostic || (args.Length > 0 && args[0].Equals("monitoring-deploy", StringComparison.OrdinalIgnoreCase));
+    bool integratedDeployment = args.Length > 0 && args[0].Equals("integrated-deploy", StringComparison.OrdinalIgnoreCase);
+    bool monitoring = integratedDeployment || recoveryProbe || deliveryLedger || monitoringRecurring || monitoringDiagnostic || (args.Length > 0 && args[0].Equals("monitoring-deploy", StringComparison.OrdinalIgnoreCase));
     bool recipientDeployment = recipientRecovery || (args.Length > 0 && args[0].Equals("recipients-deploy", StringComparison.OrdinalIgnoreCase));
     bool draftDeployment = args.Length > 0 && args[0].Equals("drafts-deploy", StringComparison.OrdinalIgnoreCase);
     bool mailAttachment = args.Length > 0 && args[0].Equals("attachment-mail", StringComparison.OrdinalIgnoreCase);
@@ -73,7 +82,7 @@ try
     bool storage = args.Length > 0 && args[0].Equals("storage", StringComparison.OrdinalIgnoreCase);
     bool pair = args.Length > 0 && args[0].Equals("pair", StringComparison.OrdinalIgnoreCase);
     var credentialArgs = deploy || upgrade || runtime || timer || pair || storage || attachment || deviceAttachment || mailAttachment || monitoring ? args.Skip(1).ToArray() : args;
-    Console.WriteLine(recoveryProbe ? "StillHere - SH-017: synthetic recovery, safe read retries, and health" : deliveryLedger ? "StillHere - SH-016: owner-only synthetic delivery ledger test" : monitoringRecurring ? "StillHere - SH-015: recurrence-only after observed daily registration" : monitoringDiagnostic ? "StillHere - SH-015: owner-only trigger failure diagnostics" : monitoring ? "StillHere - SH-015: private calendar and bounded recurring timer test" : recipientRecovery ? "StillHere - SH-014A: read-only deployment recovery" :
+    Console.WriteLine(integratedDeployment ? "StillHere - combined SH-018/019/021/022/020 integration probe" : recoveryProbe ? "StillHere - SH-017: synthetic recovery, safe read retries, and health" : deliveryLedger ? "StillHere - SH-016: owner-only synthetic delivery ledger test" : monitoringRecurring ? "StillHere - SH-015: recurrence-only after observed daily registration" : monitoringDiagnostic ? "StillHere - SH-015: owner-only trigger failure diagnostics" : monitoring ? "StillHere - SH-015: private calendar and bounded recurring timer test" : recipientRecovery ? "StillHere - SH-014A: read-only deployment recovery" :
         recipientDeployment ? "StillHere - SH-014A: deploy synthetic recipient and policy drafts" :
         draftDeployment ? "StillHere - SH-013: deploy signed synthetic draft CRUD" :
         mailAttachment ? "StillHere - SH-012: owner-only one-shot attachment email" :
@@ -99,7 +108,8 @@ try
     if (monitoringRecurring && !File.Exists(Path.Combine(stateDirectory, "sh015-monitoring-diagnostic.json"))) throw new TestFailure("No SH-015 diagnostic deployment record; inspect before proceeding.");
     if (deliveryLedger && !File.Exists(Path.Combine(stateDirectory, "sh015-monitoring-recurring.json"))) throw new TestFailure("Complete the SH-015 recurrence test first.");
     if (recoveryProbe && !File.Exists(Path.Combine(stateDirectory, "sh016-ledger.json"))) throw new TestFailure("Complete SH-016 first.");
-    var monitoringRecordName = recoveryProbe ? "sh017-recovery.json" : deliveryLedger ? "sh016-ledger.json" : monitoringRecurring ? "sh015-monitoring-recurring.json" : monitoringDiagnostic ? "sh015-monitoring-diagnostic.json" : "sh015-monitoring.json";
+    if (integratedDeployment && !File.Exists(Path.Combine(stateDirectory, "sh017-recovery.json"))) throw new TestFailure("Complete SH-017 first.");
+    var monitoringRecordName = integratedDeployment ? "sh018-integrated.json" : recoveryProbe ? "sh017-recovery.json" : deliveryLedger ? "sh016-ledger.json" : monitoringRecurring ? "sh015-monitoring-recurring.json" : monitoringDiagnostic ? "sh015-monitoring-diagnostic.json" : "sh015-monitoring.json";
     if (monitoring && File.Exists(Path.Combine(stateDirectory, monitoringRecordName)))
     {
         using var recorded = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, monitoringRecordName)));
@@ -293,6 +303,8 @@ try
     if (recipientRecovery)
         return await RecoverRecipientDeployment(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state]);
+    if (integratedDeployment)
+        return await PrepareIntegratedProbe(http,token,statePath,stateDirectory,[token,clientId,clientSecret,authCode,verifier,state]);
     if (monitoring)
         return await PrepareMonitoringProbe(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state], monitoringDiagnostic, monitoringRecurring, deliveryLedger, recoveryProbe);
@@ -1352,6 +1364,56 @@ static async Task<int> PrepareMonitoringProbe(HttpClient http, string token, str
     Console.WriteLine(ledger||recovery?"Open the private page in the test Google account. Stage only when READY, then verify from a separate invocation. Report only the status JSON. No real mail or triggers are created.":"Open the private page in the test Google account. Start only when READY and all calendar tests pass. Do not edit/redeploy HEAD until PASS with zero triggers or cancellation verified. Report only the status JSON.");
     Process.Start(new ProcessStartInfo(ownerUri.AbsoluteUri){UseShellExecute=true});
     return 0;
+}
+
+static async Task<int> PrepareIntegratedProbe(HttpClient http,string token,string statePath,string stateDirectory,string?[] sensitive)
+{
+    var attemptPath=Path.Combine(stateDirectory,"sh018-integrated-deploy-attempt.json");bool recovering=File.Exists(attemptPath);
+    using var local=JsonDocument.Parse(await File.ReadAllTextAsync(statePath));using var previous=JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory,"sh017-recovery.json")));var r=previous.RootElement;
+    var title=local.RootElement.GetProperty("title").GetString()??"";var scriptId=local.RootElement.GetProperty("scriptId").GetString()??"";
+    var ownerId=r.GetProperty("ownerDeploymentId").GetString()??"";var ownerUrl=r.GetProperty("ownerUrl").GetString()??"";var oldOwner=r.GetProperty("ownerVersion").GetInt32();
+    var publicId=r.GetProperty("publicDeploymentId").GetString()??"";var publicUrl=r.GetProperty("publicUrl").GetString()??"";var oldPublic=r.GetProperty("publicVersion").GetInt32();
+    if(!Regex.IsMatch(scriptId,@"^[A-Za-z0-9_-]{10,200}$")||!Regex.IsMatch(ownerId,@"^[A-Za-z0-9_-]{10,200}$")||!Regex.IsMatch(publicId,@"^[A-Za-z0-9_-]{10,200}$")||ownerId==publicId||ownerUrl==publicUrl||!title.StartsWith("StillHere-Provisioned-Test-",StringComparison.Ordinal)||r.GetProperty("scriptId").GetString()!=scriptId||!GoogleExecUrl(ownerUrl,out var ownerUri)||!GoogleExecUrl(publicUrl,out var publicUri))throw new TestFailure("Unexpected isolated project records.");
+    var project="https://script.googleapis.com/v1/projects/"+Uri.EscapeDataString(scriptId);var privateEndpoint=project+"/deployments/"+Uri.EscapeDataString(ownerId);var publicEndpoint=project+"/deployments/"+Uri.EscapeDataString(publicId);string?[] redact=[..sensitive,scriptId,ownerId,ownerUrl,publicId,publicUrl];
+    using var metadata=await GoogleRequest(http,token,HttpMethod.Get,project,null,"Verify isolated project",redact);if(metadata.RootElement.GetProperty("scriptId").GetString()!=scriptId||metadata.RootElement.GetProperty("title").GetString()!=title)throw new TestFailure("Google project metadata differs.");
+    static string Norm(string s)=>s.Replace("\r\n","\n").Trim();
+    static bool Exact(JsonElement content,string manifest,string code,string? html=null)
+    {
+        var files=content.GetProperty("files").EnumerateArray().ToArray();if(files.Length!=(html is null?2:3))return false;
+        string? Get(string name,string type){var row=files.SingleOrDefault(f=>f.GetProperty("name").GetString()==name&&f.GetProperty("type").GetString()==type);return row.ValueKind==JsonValueKind.Undefined?null:row.GetProperty("source").GetString();}
+        var m=Get("appsscript","JSON");var c=Get("Code","SERVER_JS");var h=Get("Setup","HTML");if(m is null||c is null||Norm(c)!=Norm(code)||html is not null&&(h is null||Norm(h)!=Norm(html)))return false;using var a=JsonDocument.Parse(m);using var b=JsonDocument.Parse(manifest);return JsonElement.DeepEquals(a.RootElement,b.RootElement);
+    }
+    async Task<int> Inspect(bool priv){using var d=await GoogleRequest(http,token,HttpMethod.Get,priv?privateEndpoint:publicEndpoint,null,"Verify existing deployment",redact);var x=d.RootElement;if(x.GetProperty("deploymentId").GetString()!=(priv?ownerId:publicId)||!MatchesEntryPoint(x,priv?ownerUrl:publicUrl,priv?"MYSELF":"ANYONE_ANONYMOUS",priv?"USER_ACCESSING":"USER_DEPLOYING"))throw new TestFailure("Existing deployment access or identity changed.");return x.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();}
+    async Task VerifyContent(int? version,string manifest,string code,string? html=null){using var d=await GoogleRequest(http,token,HttpMethod.Get,project+"/content"+(version.HasValue?"?versionNumber="+version.Value.ToString(System.Globalization.CultureInfo.InvariantCulture):""),null,"Verify exact script assets",redact);if(!Exact(d.RootElement,manifest,code,html))throw new TestFailure("Source mismatch; no blind retry.");}
+    async Task VerifyHealth(string version)
+    {
+        using var anon=new HttpClient(new HttpClientHandler{AllowAutoRedirect=true,UseCookies=false}){Timeout=TimeSpan.FromSeconds(60)};bool ok=false;
+        for(int i=0;i<5;i++){using var res=await anon.GetAsync(new Uri(publicUri.AbsoluteUri+"?check="+RandomNumberGenerator.GetHexString(16)));if(res.IsSuccessStatusCode&&res.Content.Headers.ContentType?.MediaType=="application/json"){using var json=JsonDocument.Parse(await res.Content.ReadAsStringAsync());if(json.RootElement.TryGetProperty("version",out var v)&&v.GetString()==version){ok=true;break;}}if(i<4)await Task.Delay(TimeSpan.FromSeconds(3));}
+        if(!ok)throw new TestFailure("Expected public health version not observed. No write retry.");await PingSavedDevice(stateDirectory);await DeviceAttachmentClient.Run(stateDirectory,true,"PASS",recipients:true);
+    }
+    async Task<int> Upload(bool priv,int oldVersion)
+    {
+        var files=new List<object>{new{name="appsscript",type="JSON",source=priv?IntegratedAssets.PrivateManifest:IntegratedAssets.PublicManifest},new{name="Code",type="SERVER_JS",source=priv?IntegratedAssets.PrivateSource:IntegratedAssets.PublicSource}};if(priv)files.Add(new{name="Setup",type="HTML",source=IntegratedAssets.Html});
+        using var uploaded=await GoogleRequest(http,token,HttpMethod.Put,project+"/content",new{files},"Upload integrated test source",redact);
+        using var ver=await GoogleRequest(http,token,HttpMethod.Post,project+"/versions",new{description=priv?"Integrated owner-only synthetic lifecycle":"Integrated signed synthetic device operations"},"Create bounded integrated version",redact);int target=ver.RootElement.GetProperty("versionNumber").GetInt32();
+        using var updated=await GoogleRequest(http,token,HttpMethod.Put,priv?privateEndpoint:publicEndpoint,new{deploymentConfig=new{scriptId,versionNumber=target,manifestFileName="appsscript",description=priv?"Integrated owner-only dashboard":"Integrated signed device test"}},"Update original deployment",redact);
+        for(int i=0;i<5;i++){int actual=await Inspect(priv);if(actual==target){Console.WriteLine($"PASS: {(priv?"private":"public")} deployment version {target} observed with same ID/URL/access.");return target;}if(actual!=oldVersion)throw new TestFailure("Unexpected deployment version. Stop and inspect.");if(i<4)await Task.Delay(TimeSpan.FromSeconds(3));}throw new TestFailure("Deployment verification uncertain; rerun only for GET-only inspection. Do not manually redeploy.");
+    }
+    int ownerVersion=await Inspect(true),publicVersion=await Inspect(false);
+    if(!recovering)
+    {
+        if(ownerVersion!=oldOwner||publicVersion!=oldPublic)throw new TestFailure("Existing deployment version changed; refusing to overwrite.");
+        await VerifyContent(oldPublic,RecipientAssets.Manifest,RecipientAssets.Source);await VerifyContent(oldOwner,RecoveryAssets.Manifest,RecoveryAssets.Source,RecoveryAssets.Html);await VerifyContent(null,RecoveryAssets.Manifest,RecoveryAssets.Source,RecoveryAssets.Html);await VerifyHealth("0.0.6");
+        Console.WriteLine("Confirmed previous public and private source, original storage and paired ping. Verify SH-017 PASS and zero triggers. This single OAuth session updates both original deployments, preserving URLs. Only synthetic ciphertext, separate heartbeat credentials and an owner-armed simulated warning/grace/release marker are added. No real recipient or sending operation exists.");
+        Console.Write("Type INTEGRATED to deploy both test versions (anything else cancels): ");if(Console.ReadLine()?.Trim()!="INTEGRATED"){Console.WriteLine("Cancelled. No changes made.");return 0;}
+        await using(var a=new FileStream(attemptPath,FileMode.CreateNew,FileAccess.Write,FileShare.None))await JsonSerializer.SerializeAsync(a,new{title,startedUtc=DateTimeOffset.UtcNow});
+        publicVersion=await Upload(false,oldPublic);await VerifyContent(publicVersion,IntegratedAssets.PublicManifest,IntegratedAssets.PublicSource);await VerifyHealth("0.0.7-integration");ownerVersion=await Upload(true,oldOwner);
+    }
+    else{Console.WriteLine("Existing attempt: GET-only recovery; no source upload, version creation or deployment writes.");if(publicVersion<=oldPublic||ownerVersion<=oldOwner)throw new TestFailure("Partial or unresolved deployment; stop and report. No writes made.");}
+    await VerifyContent(publicVersion,IntegratedAssets.PublicManifest,IntegratedAssets.PublicSource);await VerifyContent(ownerVersion,IntegratedAssets.PrivateManifest,IntegratedAssets.PrivateSource,IntegratedAssets.Html);await VerifyContent(null,IntegratedAssets.PrivateManifest,IntegratedAssets.PrivateSource,IntegratedAssets.Html);
+    if(await Inspect(true)!=ownerVersion||await Inspect(false)!=publicVersion)throw new TestFailure("Deployment changed during verification.");await VerifyHealth("0.0.7-integration");
+    await using(var f=new FileStream(Path.Combine(stateDirectory,"sh018-integrated.json"),FileMode.CreateNew,FileAccess.Write,FileShare.None))await JsonSerializer.SerializeAsync(f,new{scriptId,ownerDeploymentId=ownerId,ownerUrl,ownerVersion,publicDeploymentId=publicId,publicUrl,publicVersion});
+    Console.WriteLine("PASS: both integrated versions verified; prior public signed operations preserved. Owner dashboard opens; run integrated-test in a separate console command without OAuth.");Process.Start(new ProcessStartInfo(ownerUri.AbsoluteUri){UseShellExecute=true});return 0;
 }
 
 static string? ReadHiddenKey()
