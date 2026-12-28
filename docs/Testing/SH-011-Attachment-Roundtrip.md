@@ -1,6 +1,6 @@
 # SH-011 — Attachment upload, retrieval and deletion
 
-**Status (28 December 2026): SH-011A live private attachment test PASS. SH-011B implemented and offline-tested; live authenticated device transport pending.** SH-010 live folder/file ownership and privacy passed; this test rechecks it and performs independent signed ping before and after private deployment update.
+**Status (28 December 2026): SH-011A live private attachment test PASS. SH-011B public deployment and device ping passed; first authenticated storage status failed closed. Read-only diagnostic revision prepared.** SH-010 live folder/file ownership and privacy passed; this test rechecks it and performs independent signed ping before and after private deployment update.
 
 ## SH-011A: owner-only binary round trip
 
@@ -44,4 +44,13 @@ The prior owner-only test passed. Now test the same operations through the origi
 - Build PASS: .NET 9, zero warnings/errors.
 - `node DeviceAttachmentAssets.test.cjs` PASS: eight mocked scenarios using the exact compiled generated public script, including unsigned, stale, replayed, altered operation/payload and invalid data requests; original file/folder preservation; exact binary round trip; shared-file rejection; ambiguous writes; corruption; fetch failure; wrong target; missing prerequisites or effective owner.
 - SH-010 and SH-011A mocked regression suites PASS.
-- Live deployment, owner execution and device-only transport: pending.
+- Live deployment: PASS. User reported exact prior source verification, same public URL, original private deployment unchanged, anonymous health 0.0.4, and saved-key ping both before and after update. No attachment was created by deployment.
+- Fresh-process device test: **BLOCKED_STORAGE_NOT_VERIFIED** on the initial signed status, before upload/ROUNDTRIP prompt. HMAC and API deployment work; public owner-executed access to the earlier private storage is not yet verified. Root cause unknown; no new device attachment was created. Do not broaden scopes or bypass the storage check.
+
+### Read-only diagnostic revision (SH-011B-D)
+
+After the first failed status, recheck the private SH-011A setup page (run `dotnet run -- attachment` to reopen without management OAuth) to distinguish whether prior storage is still independently verified. Deploy the diagnostic revision using `dotnet run -- attachment-device-diagnostic-deploy` and type `DIAGNOSE`. It validates the exact originally deployed public source/manifest, current deployment records and ping before updating that same public deployment. Existing scope set and private deployment are unchanged. The new health version is 0.0.4-diagnostic.
+
+Run `dotnet run -- attachment-device-status` in a fresh process. A failed storage check now returns only signed, allowlisted booleans/counts/standard reason categories and HTTP status codes for recorded folder/file metadata and permission probes through advanced Drive and fixed-origin Drive REST APIs. The owner identity is compared privately; no token, ID, email, URL, raw API error or content is returned. This does not create, move, share or delete anything. No retry of writes; diagnose based on actual output.
+
+Diagnostic build PASS (zero errors/warnings). Actual compiled source passed four offline diagnostic scenarios plus eight prior device tests. Live diagnostic output pending.
