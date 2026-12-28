@@ -18,8 +18,8 @@ Updated: 28 December 2026
 | SH-011 | [Attachment upload, retrieval and deletion](SH-011-Attachment-Roundtrip.md) | PASS — bounded private and fresh-device round trips, including fail-closed recovery |
 | SH-012 | [Email delivery with attachments](SH-012-Attachment-Mail.md) | PASS — owner receipt reported, verified attachment, SENT and zero triggers |
 | SH-013 | [Message create/read/update/delete](SH-013-Draft-CRUD.md) | PASS — bounded live synthetic draft CRUD and independent revisions |
-| SH-014 | [Individual and shared group recipients; independent release policies](SH-014-Recipients-Policies.md) | SH-014A live PASS — recovery, fictional independent recipient/policy drafts and visible-To confirmation; actual delivery pending |
-| SH-015 | Recurring daily monitoring and calendar boundaries | Not started |
+| SH-014 | [Individual and shared group recipients; independent release policies](SH-014-Recipients-Policies.md) | SH-014A live PASS; actual group delivery deferred to end-to-end testing |
+| SH-015 | [Recurring daily monitoring and calendar boundaries](SH-015-Recurring-Monitoring.md) | Offline PASS; bounded live owner-only calendar/recurrence probe pending |
 | SH-016 | Durable duplicate-delivery prevention | Not started |
 | SH-017 | Failure recovery, retries and backend health | Not started |
 | SH-018 | Data encryption, key release and privacy | Not started |
@@ -30,7 +30,7 @@ Updated: 28 December 2026
 | SH-023 | Android proof-of-life signals and background operation | Not started |
 | SH-024 | Provisioning upgrades, recovery and uninstallation | Not started |
 
-The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. Resume remaining SH-014 criteria; retain isolated SH-009 test backend until cleanup testing (SH-024).
+The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. Resume SH-015; retain isolated SH-009 test backend until cleanup testing (SH-024).
 
 ## UI checkpoint — requirements for later validation
 
