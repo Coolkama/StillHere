@@ -29,3 +29,6 @@ sh011b-device-test-attempt.json
 
 sh011b-diagnostic-deploy-attempt.json
 sh011b-device-diagnostic.json
+
+sh012-mail-attempt.json
+sh012-mail.json
