@@ -1,6 +1,6 @@
 # SH-016 — Durable duplicate-delivery prevention
 
-**Status (28 December 2026): prepared; offline PASS; live owner-only synthetic test pending.**
+**Status (28 December 2026): live bounded synthetic ledger and replay prevention PASS.**
 
 ## Scope and safety contract
 
@@ -29,4 +29,8 @@
 
 - .NET build PASS, no warnings/errors.
 - `node DeliveryLedgerAssets.test.cjs` PASS: 12 mocked scenarios (fresh VM persistence, before/after/transport fault, preflight retry, duplicate guard, refused and ambiguous marker/receipt/SENT writes, lock contention, owner, trigger/prerequisite and corrupt/orphan state guards). Original SH-015 and SH-014A mocked regressions PASS.
-- Live separate-execution ledger and replay validation: pending. Production exactly-once delivery, actual external send failure, truly abrupt runtime termination, live concurrent execution and reconciliation are not proved.
+- Live separate-execution ledger and replay validation: PASS (user status evidence below). Production exactly-once delivery, actual external send failure, truly abrupt runtime termination, live concurrent execution and reconciliation are not proved.
+
+## Live result — PASS
+
+User-reported `PASS`: `simulatedReceiptTotal=4`, `duplicateRefusals=3`, `uncertainRefusals=6`, `freshExecutionVerified=true`, `precheckRetryVerified=true`, `totalTriggers=0`, `realMonitoringEnabled=false`, `realDeliveryEnabled=false`. NORMAL SENT 1 attempt/1 receipt; BEFORE_CALL SENDING 1/0; AFTER_CALL SENDING 1/1; AMBIGUOUS_CALL UNKNOWN 1/1; PRECHECK SENT 1/1. Both before- and after-call uncertainty prevented repeat attempts across separate server executions; the definite preflight failure allowed exactly one simulated transport call. No real email or actual abrupt termination. Production at-most-one attempt vs delivery reconciliation remains a design tradeoff; continue SH-017 for failure recovery, retries and health without retrying unknown send outcomes.
