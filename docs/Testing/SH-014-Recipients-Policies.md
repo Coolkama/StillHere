@@ -24,4 +24,6 @@ Use the existing isolated project and per-file Drive/identity/fixed-origin media
 
 ## Remaining SH-014 criteria (not proven by SH-014A)
 
+On 28 December the user agreed to defer the isolated SH-014B live group-mail test to end-to-end testing because the platform supports multiple visible To recipients and attachments with the existing mail scope. This is not a pass for actual group delivery. Continue with SH-015.
+
 Actual single-recipient and one shared To-header email delivery with attachment(s) and only consenting test inboxes; group visibility confirmation and recipient change invalidation in production UI/backend; validation of general email addresses, independent attachment references, failure/quotas and retries. Separate testing of Android native selected-contact access only. No real legacy messages or active delivery policies until safety prerequisites and authorisation are addressed.
