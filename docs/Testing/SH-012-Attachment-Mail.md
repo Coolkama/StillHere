@@ -1,6 +1,6 @@
 # SH-012 — One-shot email delivery with a Drive attachment
 
-**Status (28 December 2026): prepared; live trial pending.** SH-011A/B passed. This deliberately tests only the existing dummy storage text file and the owner's own Google account.
+**Status (28 December 2026): live owner-only one-shot attachment email PASS on the reported receipt and server verification/cleanup evidence.** SH-011A/B passed. This deliberately tests only the existing dummy storage text file and the owner's own Google account.
 
 ## Scope
 
@@ -19,6 +19,6 @@ Use the existing isolated project and existing separate owner-only deployment. K
 
 - .NET 9 build PASS (0 warnings/errors).
 - `node MailAttachmentAssets.test.cjs` PASS: seven mocked scenarios on actual compiled script, including single successful send and duplicate refusal, cancel, missing or changed source attachment, wrong owner, quota block and uncertain send. Previous storage, attachment and diagnostic suites passed.
-- Live private deployment/authorization, trigger execution, actual inbox receipt, attachment content and cleanup: pending.
+- Live private setup: user recovered the owner-only URL in the correct browser profile after a Google multi-account/profile error. Reported ARMED with exactly one trigger; then confirmed that the test worked (inbox receipt reported). Final status at 2026-12-28T20:00:06.014Z: `SENT`, `testTriggers: 0`, `attachmentVerified: true`, `attachmentBytes: 36`. The handler verified the exact known dummy text before attaching and sending. The user did not separately report the opened attachment's exact text; do not claim independent byte-level verification from the received message. No additional trigger remains.
 
 This is a harmless pre-arranged test, not a delivery of any real message or validation of production email guarantees.
