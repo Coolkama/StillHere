@@ -19,3 +19,6 @@ sh009-pair-key.dpapi
 
 sh010-storage-attempt.json
 sh010-storage.json
+
+sh011-attachment-attempt.json
+sh011-attachment.json
