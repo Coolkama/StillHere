@@ -17,8 +17,8 @@ Updated: 28 December 2026
 | SH-010 | [Private Google Drive file storage and ownership](SH-010-Private-Drive-Storage.md) | Live creation/ownership/privacy and persistence passed; independent My Drive/console confirmation outstanding |
 | SH-011 | [Attachment upload, retrieval and deletion](SH-011-Attachment-Roundtrip.md) | PASS — bounded private and fresh-device round trips, including fail-closed recovery |
 | SH-012 | [Email delivery with attachments](SH-012-Attachment-Mail.md) | PASS — owner receipt reported, verified attachment, SENT and zero triggers |
-| SH-013 | [Message create/read/update/delete](SH-013-Draft-CRUD.md) | Prepared; offline tests passed, live synthetic draft trial pending |
-| SH-014 | Individual and shared group recipients; independent release policies | Not started (backend; UI mock-up available) |
+| SH-013 | [Message create/read/update/delete](SH-013-Draft-CRUD.md) | PASS — bounded live synthetic draft CRUD and independent revisions |
+| SH-014 | [Individual and shared group recipients; independent release policies](SH-014-Recipients-Policies.md) | SH-014A prepared/offline PASS; live metadata and actual delivery tests pending |
 | SH-015 | Recurring daily monitoring and calendar boundaries | Not started |
 | SH-016 | Durable duplicate-delivery prevention | Not started |
 | SH-017 | Failure recovery, retries and backend health | Not started |
