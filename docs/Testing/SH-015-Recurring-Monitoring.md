@@ -1,6 +1,6 @@
 # SH-015 — Recurring monitoring and calendar boundaries
 
-**Status (28 December 2026): live calendar PASS (22/22); daily trigger creation/listing verified; delete reported error but zero triggers observed afterwards; recurrence-only probe prepared.**
+**Status (28 December 2026): bounded SH-015 live PASS — 22/22 calendar tests, daily registration, three recurring executions, verified cleanup.**
 
 ## Scope
 
@@ -35,4 +35,16 @@ Confirm latest original status still reports zero total/test triggers. Run `dotn
 
 - User's live diagnostic JSON: phase `DELETE_DAILY`, `dailyTriggerReturned=true`, `dailyTriggerObserved=true`, `dailyRemovalObserved=false`, `dailyRegistrationVerified=false`, `errorCode=UNCLASSIFIED_GOOGLE_OR_SCRIPT_ERROR`, status `FAILED_OR_UNKNOWN`, zero test/total triggers and zero ticks, 22/22 calendar checks. Delivery and real monitoring remained false. Daily registration and visibility are demonstrated; exact deletion error cause unknown, subsequent status observed no retained trigger. A successful deletion response was not demonstrated. Do not recreate the daily probe.
 - After confirming current status still shows zero total/test triggers, run `dotnet run -- monitoring-recurring-deploy`, management OAuth, then type `RECURRING`. Exact prior diagnostic assets and unchanged public SH-014A signed PASS checked. New owner page permits one explicit recurrence-only run only if the previous diagnostic record matches the observed delete-phase failure, returned/listed daily trigger, zero prior ticks, matching owner and current zero triggers. Previous records unchanged. No new daily trigger creation. Click **Start recurrence-only test** on READY; `dailyRegistrationPreviouslyObserved=true`. Wait for three separate minute ticks; `dailyRemovalIndependentlyVerified=true`, `cleanupVerified=true`, `successfulTicks=3`, `testTriggers=0`, `totalTriggers=0`, PASS. Deletion uses fresh enumerated trigger handle and bounded read checks with a second confirmation, retaining any sanitized deletion error. If a trigger remains after cleanup, status is CLEANUP_REQUIRED, no additional ticks are processed; cancel/verify or inspect dashboard. Do not change HEAD while pending.
-- .NET build zero warnings/errors; seven additional recurrence-only mocked cases PASS (including deletion that reports error after actually removing trigger, still-present-trigger cleanup recovery, prior phase mismatch, unrelated trigger guard, failed creation and cancellation). Original 22 calendar fixtures, ten trigger mocks, six diagnostics and SH-014A regression all PASS. Live recurrence still pending; actual daily firing is not proved.
+- .NET build zero warnings/errors; seven additional recurrence-only mocked cases PASS (including deletion that reports error after actually removing trigger, still-present-trigger cleanup recovery, prior phase mismatch, unrelated trigger guard, failed creation and cancellation). Original 22 calendar fixtures, ten trigger mocks, six diagnostics and SH-014A regression all PASS. Live recurrence subsequently passed; actual daily firing is not proved.
+
+### Final live result — PASS
+
+User-reported status `PASS`, phase `CLEANUP_VERIFIED`, 22/22 calendar checks with no failures, `dailyRegistrationVerified=true`, `dailyRemovalIndependentlyVerified=true`, `successfulTicks=3`, `cleanupVerified=true`, `testTriggers=0`, `totalTriggers=0`, `cleanupDeletionError=null`, `errorCode=null`. Delivery and real monitoring remained disabled; prior diagnostic preserved. UTC tick times:
+
+| Tick | UTC | Interval |
+|---|---|---|
+| 1 | 2026-12-28 20:51:48.109 | — |
+| 2 | 2026-12-28 20:52:48.220 | 60.111 s |
+| 3 | 2026-12-28 20:53:48.903 | 60.683 s |
+
+Daily registration and actual repeated execution/cleanup were demonstrated separately; no claim of exact scheduling precision or actual daily firing across days/DST. The prior daily delete exception remains unexplained, but no retained trigger was observed and subsequent recurring cleanup completed without an error. No real monitoring or email delivery. Proceed to SH-016, durable duplicate-delivery prevention (synthetic fault injection before any real delivery).
