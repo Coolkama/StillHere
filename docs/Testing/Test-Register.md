@@ -15,7 +15,7 @@ Updated: 28 December 2026
 | SH-009 | [Personal backend provisioning and OAuth](SH-009-Provisioning-OAuth.md) | Core feasibility demonstrated (B–E3/F1 passed; F cleanup/rollback and distribution remain open) |
 
 | SH-010 | [Private Google Drive file storage and ownership](SH-010-Private-Drive-Storage.md) | Live creation/ownership/privacy passed; persistence and ping checks pending |
-| SH-011 | Attachment upload, retrieval and deletion | Not started |
+| SH-011 | [Attachment upload, retrieval and deletion](SH-011-Attachment-Roundtrip.md) | SH-011A prepared, offline tests passed; live trial and SH-011B device transport pending |
 | SH-012 | Email delivery with attachments | Not started |
 | SH-013 | Message create/read/update/delete | Not started |
 | SH-014 | Individual and shared group recipients; independent release policies | Not started (backend; UI mock-up available) |
