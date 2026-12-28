@@ -1,6 +1,6 @@
 # SH-011 — Attachment upload, retrieval and deletion
 
-**Status (28 December 2026): SH-011A live upload, byte-for-byte retrieval and move-to-bin passed; explicit post-removal retrieval-block test pending.** SH-011B authenticated device transport remains unimplemented. SH-010 live folder/file ownership and privacy passed; this test rechecks it and performs independent signed ping before and after private deployment update.
+**Status (28 December 2026): SH-011A live private attachment test PASS. SH-011B implemented and offline-tested; live authenticated device transport pending.** SH-010 live folder/file ownership and privacy passed; this test rechecks it and performs independent signed ping before and after private deployment update.
 
 ## SH-011A: owner-only binary round trip
 
@@ -26,6 +26,22 @@ The test uses the advanced Drive service, per-file Drive access and identity sco
 - Live owner-only runtime: user reported `STORED` with `attachmentPrivate: true`, `byteCount: 256`, `originalStorageVerified: true`.
 - Live retrieval: `VERIFIED`, `serverBytesMatch: true`, `browserBytesMatch: true`, `byteCount: 256`, original storage verified.
 - Live move-to-bin: `TRASHED`, `attachmentTrashed: true`, `serverBytesMatch: true`, `originalStorageVerified: true`. Repeated reported status remained `TRASHED`; `retrievalBlockedAfterRemoval: false` means the explicit retrieval-block check has not yet been recorded, not that access succeeded.
-- Pending: explicit **Verify retrieval is blocked** action, durable final PASS and console confirmation of saved-key ping before/after deployment. No unrelated file mutation is reported.
+- Final live result: `PASS`, `byteCount: 256`, `serverBytesMatch: true`, `browserBytesMatch: true`, `attachmentTrashed: true`, `retrievalBlockedAfterRemoval: true`, `originalStorageVerified: true`. The prior private attachment is in the bin; the original storage remains verified. The separately versioned private test page was successfully used, demonstrating re-verification of the earlier storage. Console transcript for saved-key ping checks was not supplied; SH-011B explicitly checks them before and after deployment.
 
 No message delivery, personal content, recurring monitoring, or unrestricted Drive endpoint is activated.
+
+## SH-011B: authenticated device transport
+
+The prior owner-only test passed. Now test the same operations through the original public endpoint without Google OAuth in the normal device process. Use a second, distinct synthetic file, `SH-011B-device-attachment.bin`, in the verified SH-010 folder. The server requires completed SH-011A state first. Existing private SH-011A deployment is preserved; the existing public deployment is updated in place to health 0.0.4. The scope set is the same as SH-011A. No broad Drive access, arbitrary file names/IDs, personal attachment, real message, mail or trigger.
+
+1. Run `dotnet run -- attachment-device-deploy`. Complete management OAuth, confirm the exact SH-011A assets and both deployments, then type `DEVICE`. Verify original public deployment URL/ID unchanged, owner execution, new version, private deployment unchanged, anonymous health 0.0.4 and signed ping. This step creates no attachment.
+2. Run a **fresh independent process**: `dotnet run -- attachment-device-test`. Only the saved Windows DPAPI-protected pairing key and endpoint record are used. No Google OAuth, credentials, token, browser or cookies. Verify signed status, refusal of identical replay, stale timestamp, altered operation/payload, unsigned operations and validly signed non-dummy payload. Verify no storage write occurred.
+3. Type `ROUNDTRIP`. Verify private synthetic upload, repeated upload does not create a duplicate, removal before verification blocked, Drive retrieval independently matches all 256 bytes, exact dummy file moved to bin and retrieval blocked after removal. Verify the final signed status remains PASS and original storage verified. Attempt marker prevents automatic retry after ambiguity. `attachment-device-status` is a read-only signed diagnostic.
+4. All public Drive operations require HMAC, timestamp and persistent nonce check before any Drive service call. Operation/payload allowlists are fixed; only the original verified test folder and server-recorded, marker-checked SH-011B attachment are accessible. No token or file ID returned. Unauthenticated GET is generic health only. Do not interpret this bounded test as a production attachment API, complete security review, large file handling or resilient recovery.
+
+### Offline evidence
+
+- Build PASS: .NET 9, zero warnings/errors.
+- `node DeviceAttachmentAssets.test.cjs` PASS: eight mocked scenarios using the exact compiled generated public script, including unsigned, stale, replayed, altered operation/payload and invalid data requests; original file/folder preservation; exact binary round trip; shared-file rejection; ambiguous writes; corruption; fetch failure; wrong target; missing prerequisites or effective owner.
+- SH-010 and SH-011A mocked regression suites PASS.
+- Live deployment, owner execution and device-only transport: pending.
