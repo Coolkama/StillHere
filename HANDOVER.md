@@ -3,7 +3,7 @@
 **Updated:** 28 December 2026 (Europe/London)  
 **Repository:** https://github.com/Coolkama/StillHere (public, main branch)  
 **Status:** Core user-owned backend provisioning feasibility demonstrated; SH-001–008 basic tests and SH-009B–E3/F1 passed. Responsive standalone UI v7 and working branding approved for development reference; neither is a production app. Remaining backend safeguards, storage, group delivery and native contact access are open.  
-**Next:** [SH-011B — authenticated device attachment round trip](docs/Testing/SH-011-Attachment-Roundtrip.md). SH-011A live private upload, exact 256-byte server/browser retrieval, bin removal, retrieval block and original storage verification passed. The next test is implemented and passes offline tests. Run `-- attachment-device-deploy` once with management OAuth and `DEVICE`, then a fresh process `-- attachment-device-test` without Google OAuth; type `ROUNDTRIP` after negative authentication tests. Same public URL, narrow scopes, fixed dummy file only; private SH-011A deployment preserved. Verify actual results before marking SH-011 complete.
+**Next:** [SH-011B read-only storage diagnostics](docs/Testing/SH-011-Attachment-Roundtrip.md). SH-011A live PASS; SH-011B original public URL update and saved-key pings passed. Fresh-process signed status failed closed at `BLOCKED_STORAGE_NOT_VERIFIED` before any device attachment upload. Do not retry writes or increase scope. Recheck private page, deploy `-- attachment-device-diagnostic-deploy` (type `DIAGNOSE`), then fresh `-- attachment-device-status` without OAuth and report sanitized diagnostic results. Diagnostic code built and offline-tested; root cause remains unknown.
 
 ## UI and product-design checkpoint — 28 December 2026
 
