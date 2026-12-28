@@ -1,6 +1,6 @@
 # SH-017 — Failure recovery, retries and backend health
 
-**Status (28 December 2026): prepared/offline PASS; live bounded recovery probe pending.**
+**Status (28 December 2026): live bounded synthetic failure recovery PASS.**
 
 ## Test boundary
 
@@ -33,4 +33,8 @@
 - .NET build PASS, zero warnings/errors.
 - `node RecoveryAssets.test.cjs` PASS: 11 mocked scenarios, including transient/timeout/backoff, exhausted budget and later read, terminal auth/permission/permanent/quota, unchanged prior uncertain ledger, fresh VM, owner/lock/trigger/prerequisite guards and uncertain property write/corrupt/orphan state.
 - SH-016 ledger, SH-015 monitoring and SH-014A recipient offline regressions passed.
-- Live synthetic probe pending. Real provider failure/reconciliation, revocation, real outage health monitoring and Android recovery integration still untested.
+- Live synthetic probe PASS (see result below). Real provider failure/reconciliation, revocation, real outage health monitoring and Android recovery integration still untested.
+
+## Final live result — PASS
+
+User-reported status PASS: TRANSIENT 503/429/200 with 100/200 ms delays, TIMEOUT/200 with 100 ms delay, OUTAGE three 503 responses then budget exhausted and one later independent 200 AVAILABLE. UNAUTHORISED 401, FORBIDDEN 403, PERMANENT 404 and DAILY_QUOTA each stopped after one attempt without a delay. Read counts 3,2,4,1,1,1,1 (13 total); freshExecutionVerified=true; simulatedHealth=READ_RECOVERED_ACTION_REQUIRED. Prior ledger intact, all three uncertain deliveries still blocked, automaticDeliveryRetries=0, zero triggers, realDeliveryEnabled=false and realMonitoringEnabled=false. Actual control plane reachable; actualExternalServiceHealthVerified=false. This confirms synthetic recovery in a real Apps Script execution, not actual provider outages/reconciliation. Continue SH-018 data encryption, key release and privacy.
