@@ -1,6 +1,6 @@
 # SH-010 — private Google Drive storage and ownership
 
-**Status (28 December 2026): live ownership, privacy and persistence passed; independent My Drive/console confirmation outstanding.** The .NET 9 build succeeded with zero warnings and errors. Six offline scenarios passed against mocked Google services. The owner-only live setup page returned `PASS` after creating the dummy folder and file.
+**Status (28 December 2026): live ownership, privacy and persistence passed; independent My Drive inspection outstanding; saved-key ping confirmed.** The .NET 9 build succeeded with zero warnings and errors. Six offline scenarios passed against mocked Google services. The owner-only live setup page returned `PASS` after creating the dummy folder and file.
 
 ## Purpose and boundaries
 
@@ -26,6 +26,6 @@ Extend the existing isolated SH-009 backend without creating a new Apps Script p
 - Offline script logic: PASS (six scenarios).
 - Live private storage creation and API ownership/sharing checks: PASS. User-reported status JSON named `StillHere SH-010 Test Storage` and `SH-010-test.txt`. Both objects had `ownedByMe`, `ownerMatches`, `onlyOwner`, `expectedName`, `expectedType`, `expectedParent`, `notTrashed`, and `verified` true; both had `permissionCount: 1`. The deployed storage code requested per-file Drive access and owner identity, and demonstrated successful creation and metadata/permission inspection. No raw identifiers or personal information recorded.
 - Persistence: PASS — subsequent independent SH-011A owner-only deployment re-verified the original SH-010 folder/file ownership and permission metadata at every operation. Independent My Drive sharing inspection not explicitly reported.
-- Independent signed ping after this change: pending.
+- Independent signed ping: PASS — user reported SH-011B deployment console confirming saved-key pings before and after version update; private SH-011A storage still verified in that earlier test. Public owner-executed storage verification itself blocked on the first SH-011B device test; investigate separately.
 
 If a write fails or is uncertain, inspect the isolated backend and owner's test folder; do not repeat creation or delete other files.
