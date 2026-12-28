@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6f3">
+<title>StillHere — Your choices, your peace of mind</title>
+<style>
+:root{
+ --bg:#f4f6f3;--surface:#fff;--ink:#183a33;--muted:#62776e;--line:#e0e7e1;--soft:#edf3ee;
+ --deep:#173e35;--accent:#2f795f;--accent-hover:#25624c;--mint:#d7ebdc;--gold:#a5692c;--warn-bg:#fcf2e1;--danger:#a14e45;
+ --radius:20px;--shadow:0 5px 25px rgba(32,66,52,.035);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #7bb69a;outline-offset:3px}
+button:disabled{opacity:.5;cursor:not-allowed}
+a{color:var(--accent)}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(29px,3vw,39px);letter-spacing:-1.7px;line-height:1.1;font-weight:660}
+h2{font-size:21px;letter-spacing:-.5px;line-height:1.2;font-weight:650}
+h3{font-size:16px;font-weight:650;letter-spacing:-.15px}
+.small{font-size:12px}.muted{color:var(--muted)}.subtle{font-size:13px;color:var(--muted)}
+.mono{font-variant-numeric:tabular-nums}
+.shell{min-height:100dvh;display:grid;grid-template-columns:248px minmax(0,1fr)}
+.sidebar{background:#fff;border-right:1px solid var(--line);height:100dvh;position:sticky;top:0;padding:32px 19px 22px;display:flex;flex-direction:column;z-index:10}
+.brand{display:flex;align-items:center;gap:11px;padding:0 9px;text-decoration:none;color:var(--ink)}
+.logo{height:42px;width:42px;background:var(--deep);border-radius:14px;display:grid;place-items:center;position:relative;flex-shrink:0}
+.logo:before,.logo:after{content:"";position:absolute;width:18px;height:18px;border:2px solid #c9e9d4;border-radius:50%;transform:rotate(-35deg)}
+.logo:before{transform:translate(-4px,3px) rotate(-35deg);border-right-color:transparent}
+.logo:after{transform:translate(4px,-3px) rotate(-35deg);border-left-color:transparent}
+.logo-dot{position:absolute;right:8px;top:8px;width:5px;height:5px;border-radius:50%;background:#f2cf91;box-shadow:0 0 0 3px var(--deep)}
+.wordmark{font-size:25px;letter-spacing:-1.35px;font-weight:690;line-height:1.1}.wordmark span{font-weight:400}
+.brand-note{font-size:11px;color:var(--muted);letter-spacing:.05px;margin-top:3px}
+.nav-label{color:#89988e;font-size:10px;font-weight:700;letter-spacing:1.1px;margin:48px 12px 10px;text-transform:uppercase}
+.nav{display:grid;gap:5px}
+.nav-btn{border:0;background:transparent;color:var(--muted);display:flex;gap:11px;align-items:center;text-align:left;width:100%;padding:12px;border-radius:12px;font-size:14px;font-weight:560}
+.nav-btn.active{color:var(--deep);background:#e5eee7;font-weight:650}
+.nav-btn:hover:not(.active){background:#f4f6f3}
+.nav-btn .nav-icon{width:22px;height:22px;display:grid;place-items:center;font-size:19px;line-height:1;flex:none}
+.nav-icon svg,.ui-icon svg{width:100%;height:100%;display:block;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.sidebar-bottom{margin-top:auto;padding:0 8px}
+.side-note{background:var(--soft);border-radius:14px;padding:16px 14px;display:grid;gap:7px}
+.side-note span{font-size:12px;color:var(--muted);line-height:1.5}
+.side-note strong{font-size:13px;font-weight:650}
+.side-note .tiny-row{display:flex;align-items:center;gap:7px}
+.side-note .dot{background:#bc9059}
+.side-note button{padding:0;border:0;background:none;text-align:left;color:var(--accent);font-weight:650;font-size:12px;margin-top:4px}
+.version{font-size:10px;color:#8d9b92;margin:16px 0 0 3px}
+.main{min-width:0;padding:30px clamp(22px,4vw,62px) 48px;max-width:1480px;width:100%;margin:0 auto}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:38px}
+.breadcrumb{font-size:13px;font-weight:550;color:var(--muted)}
+.top-right{display:flex;align-items:center;gap:12px}
+.preview-tag{display:flex;align-items:center;gap:7px;border:1px solid #e8ddca;color:#815b34;background:#faf3e7;font-size:11px;font-weight:650;border-radius:100px;padding:6px 11px;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block;flex:none}
+.preview-tag .dot{background:#c79854}
+.avatar{display:grid;place-items:center;width:39px;height:39px;background:#e2eae1;color:var(--deep);border-radius:50%;border:0;font-weight:650;font-size:15px}
+.mobile-brand{display:none}
+.page{display:none;animation:arrive .22s ease-out}
+.page.active{display:block}
+@keyframes arrive{from{opacity:.55;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.page-heading{display:flex;justify-content:space-between;gap:20px;align-items:end;margin-bottom:27px}
+.page-heading p{font-size:15px;color:var(--muted);margin-top:10px;max-width:630px}
+.page-heading .eyebrow{color:var(--accent);font-size:11px;font-weight:700;letter-spacing:1.15px;text-transform:uppercase;margin:0 0 8px}
+.btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 17px;border-radius:12px;font-weight:650;font-size:13px;line-height:1.2;white-space:normal;transition:background .15s,transform .15s;min-width:0}
+.btn:hover{transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn-primary{background:var(--accent);color:#fff;border:1px solid var(--accent)}
+.btn-primary:hover{background:var(--accent-hover)}
+.btn-secondary{background:#fff;border:1px solid #cddbd1;color:var(--deep)}
+.btn-secondary:hover{background:var(--soft)}
+.btn-light{border:1px solid rgba(255,255,255,.3);background:#e9f4e9;color:var(--deep)}
+.btn-light:hover{background:#fff}
+.btn-ghost{border:0;background:transparent;color:var(--accent);padding:6px 0;min-height:36px}
+.btn-danger{background:#fff4f2;color:var(--danger);border:1px solid #f0d4d0}
+.ui-icon{width:18px;height:18px;display:inline-grid;place-items:center;flex:none}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);min-width:0}
+.overview-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;align-items:stretch}
+.hero{background:var(--deep);border:0;color:#f4f8f3;position:relative;overflow:hidden;padding:27px 30px;min-height:290px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;isolation:isolate}
+.hero:after{content:"";position:absolute;inset:0;z-index:-2;background:radial-gradient(ellipse at 90% 10%,#326e54 0%,transparent 57%),linear-gradient(125deg,transparent 30%,#204f3f 100%)}
+.hero-art{width:235px;height:235px;border:1px solid #79a98a55;border-radius:50%;position:absolute;right:-20px;top:-20px;z-index:-1;display:grid;place-items:center;transform:rotate(-22deg)}
+.hero-art:before,.hero-art:after{content:"";position:absolute;width:76%;height:76%;border:1px solid #8eb89a70;border-radius:50%}
+.hero-art:after{width:50%;height:50%;background:radial-gradient(circle,#bde1bd44 0%,transparent 70%);border-color:#bde1bd88}
+.hero-art .orbit-dot{position:absolute;top:28%;left:16%;width:12px;height:12px;background:#cde7bd;border-radius:50%;box-shadow:0 0 18px #ddf4ba88}
+.hero-art .orbit-dot.two{top:74%;left:85%;width:6px;height:6px;opacity:.8}
+.hero-art .check-art{width:56px;height:56px;border:1px solid #b6d5bc66;border-radius:50%;display:grid;place-items:center;color:#e2f2d4;font-size:31px;transform:rotate(22deg)}
+.status-line{display:inline-flex;gap:8px;align-items:center;background:#e1f1e126;border:1px solid #a8ceb64a;color:#e1f3df;border-radius:100px;padding:6px 11px;font-size:11px;font-weight:600;margin-bottom:18px}
+.status-line .dot{background:#b4e1a9;box-shadow:0 0 10px #b4e1a96b}
+.hero-title{font-size:clamp(25px,3vw,35px);font-weight:650;line-height:1.14;letter-spacing:-1.1px;max-width:340px}
+.hero-copy{font-size:14px;color:#c7ddd0;margin-top:10px;max-width:310px}
+.hero-bottom{display:flex;align-items:center;gap:15px;flex-wrap:wrap;width:100%;padding-top:22px}
+.hero-bottom .last-label{font-size:11px;color:#c1d9c8}
+.hero-bottom strong{display:block;color:#f0f7ed;font-size:13px;font-weight:600}
+.hero.warning{background:#694c2a}.hero.warning:after{background:radial-gradient(ellipse at 90% 10%,#a47a42 0%,transparent 58%),linear-gradient(125deg,transparent,#79552c)}
+.hero.warning .hero-art,.hero.warning .hero-art:before,.hero.warning .hero-art:after{border-color:#e0cda45e}
+.hero.warning .status-line .dot{background:#f2d69a}
+.hero.paused{background:#40584c}.hero.paused:after{background:radial-gradient(ellipse at 90% 10%,#637c6d 0%,transparent 70%)}
+.plan-card{padding:25px 24px;display:flex;flex-direction:column}
+.card-title{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:7px}
+.card-title .ui-icon{color:var(--accent);width:21px;height:21px}
+.card-title h2{font-size:19px}
+.schedule{display:grid;gap:13px;margin:19px 0 15px;position:relative}
+.schedule:before{content:"";position:absolute;left:12px;top:19px;bottom:19px;width:1px;background:#d6e1d7}
+.step{display:grid;grid-template-columns:25px 1fr auto;align-items:center;gap:11px;position:relative;min-height:35px}
+.step-circle{width:25px;height:25px;border-radius:50%;background:#f0f5f0;border:1px solid #dce8dc;display:grid;place-items:center;color:var(--accent);font-size:11px;font-weight:700}
+.step strong{display:block;font-size:13px;font-weight:650}.step span:not(.step-circle){display:block;color:var(--muted);font-size:11px}
+.step .step-val{color:var(--deep);font-size:13px;font-weight:650;text-align:right}
+.plan-card .card-footer{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+.section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:31px 0 14px}
+.section-heading h2{font-size:21px}
+.section-heading p{font-size:12px;color:var(--muted);margin-top:3px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.stat{padding:17px 19px;display:flex;gap:13px;align-items:center;text-align:left;color:var(--ink);width:100%}
+.stat:hover{border-color:#b7ceba;background:#fcfffc}
+.stat-icon{display:grid;place-items:center;width:42px;height:42px;flex:none;background:var(--soft);color:var(--accent);border-radius:13px}
+.stat-icon .ui-icon{width:21px;height:21px}
+.stat-value{font-size:22px;font-weight:650;line-height:1.1;letter-spacing:-.6px}
+.stat-label{color:var(--muted);font-size:12px;margin-top:3px}
+.lower-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;align-items:start}
+.list-card{overflow:hidden}
+.message-row{display:flex;gap:11px;align-items:center;padding:15px 18px;border-bottom:1px solid var(--line);min-width:0}
+.message-row:last-child{border:0}.message-row:hover{background:#fbfdfb}
+.message-row .message-details{flex:1;min-width:0}
+.message-details strong{display:block;font-size:14px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.message-details span{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.message-avatar{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:#e6eee7;color:#4b715b;font-weight:650;font-size:14px;flex:none}
+.message-avatar.alt{background:#eee8e0;color:#886a47}
+.message-avatar.third{background:#eceaf1;color:#736a88}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:100px;font-weight:650;white-space:nowrap;font-size:10px}
+.pill.ready{background:#e4f0e5;color:#377254}.pill.draft{background:#f3f0e9;color:#8a6c3d}.pill.neutral{background:#edf1ef;color:#65776d}
+.icon-btn{border:0;background:transparent;color:var(--muted);width:36px;height:36px;display:grid;place-items:center;border-radius:9px;flex:none}
+.icon-btn:hover{background:var(--soft);color:var(--deep)}
+.activity{padding:17px 20px}
+.activity-item{display:grid;grid-template-columns:29px minmax(0,1fr);gap:11px;position:relative;padding:10px 0 14px}
+.activity-item:not(:last-child):after{content:"";position:absolute;left:14px;top:39px;bottom:0;width:1px;background:var(--line)}
+.activity-item:last-child{padding-bottom:7px}
+.activity-mark{display:grid;place-items:center;width:29px;height:29px;background:#eaf2eb;border-radius:50%;color:var(--accent)}
+.activity-mark .ui-icon{width:15px;height:15px}
+.activity-item p{font-weight:600;font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+.activity-item time{font-size:11px;color:var(--muted)}
+.notice{display:flex;gap:12px;align-items:flex-start;border:1px solid #dfdfce;background:#f9f8ef;border-radius:13px;padding:14px 16px;margin-top:23px;color:#615b40;font-size:12px}
+.notice .ui-icon{margin-top:1px;color:#9b8752}
+.notice p{line-height:1.5}
+.notice strong{font-weight:650}
+.empty{padding:38px 22px;text-align:center;color:var(--muted)}
+.empty h3{color:var(--ink);margin-bottom:5px}
+.empty .btn{margin-top:14px}
+.toolbar{display:flex;align-items:center;gap:12px;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap}
+.filters{display:flex;background:#e8eee8;padding:4px;border-radius:12px;gap:2px}
+.filter{border:0;background:transparent;color:var(--muted);font-size:12px;font-weight:650;padding:9px 14px;border-radius:9px}
+.filter.active{background:#fff;color:var(--ink);box-shadow:0 1px 6px #24413113}
+.search{background:#fff;border:1px solid var(--line);border-radius:11px;display:flex;align-items:center;gap:9px;padding:0 12px;color:var(--muted);flex:1;max-width:280px}
+.search input{border:0;background:transparent;outline:none;padding:10px 0;width:100%;min-width:0;color:var(--ink);font-size:13px}
+.message-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.msg-card{padding:21px;display:flex;flex-direction:column;gap:16px}
+.msg-card-head{display:flex;gap:12px;align-items:center;min-width:0}
+.msg-card-head .message-details{flex:1;min-width:0}
+.msg-card h3{font-size:17px;overflow-wrap:anywhere}
+.excerpt{font-size:13px;color:var(--muted);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:39px;overflow-wrap:anywhere;white-space:pre-wrap}
+.msg-meta{display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:11px;align-items:center}
+.msg-meta span{display:inline-flex;align-items:center;gap:5px}
+.msg-meta .ui-icon{width:15px;height:15px}
+.msg-card-actions{border-top:1px solid var(--line);padding-top:13px;display:flex;justify-content:space-between;gap:7px;align-items:center;margin-top:auto}
+.msg-card-actions .btn{min-height:37px;font-size:12px}
+.settings-layout{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:17px}
+.panel{padding:24px}
+.panel h2{font-size:20px;margin-bottom:6px}
+.panel>p{color:var(--muted);font-size:13px;margin-bottom:18px}
+.panel+.panel{margin-top:17px}
+.field{display:grid;gap:7px;margin-bottom:16px;min-width:0}
+.field label,.field-label{font-size:13px;font-weight:650}
+.field input,.field textarea,.field select{width:100%;background:#fff;border:1px solid #cedbd1;border-radius:10px;padding:12px 13px;color:var(--ink);min-width:0}
+.field textarea{min-height:117px;resize:vertical}
+.field small{color:var(--muted);font-size:11px;line-height:1.5}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.form-footer{display:flex;justify-content:flex-end;gap:9px;margin-top:20px}
+.separator{height:1px;background:var(--line);margin:19px 0}
+.backend-summary{display:flex;align-items:center;gap:12px;margin:16px 0;padding:15px;background:var(--soft);border-radius:13px}
+.backend-summary .stat-icon{background:#dce8dd}
+.backend-summary strong{font-size:14px;display:block}
+.backend-summary p{font-size:12px;color:var(--muted)}
+.action-list{display:grid;gap:12px}
+.action-item{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.action-item:last-child{border-bottom:0}
+.action-item h3{font-size:14px}.action-item p{color:var(--muted);font-size:12px;margin-top:3px}
+.checkin-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:17px}
+.checkin-grid .hero{min-height:260px}
+.checkin-grid .panel{margin:0}
+.checkin-history{margin-top:19px}
+.checkin-history .activity{padding:19px 23px}
+.info-line{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+.sim-controls{display:grid;grid-template-columns:1fr;gap:10px;margin-top:17px}
+.sim-controls .btn{justify-content:flex-start}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+dialog{width:min(600px,calc(100% - 28px));max-height:calc(100dvh - 36px);border:1px solid var(--line);border-radius:22px;padding:0;box-shadow:0 25px 100px #142b2445;color:var(--ink);overflow:auto;background:white;overscroll-behavior:contain}
+dialog::backdrop{background:rgba(20,41,34,.48);backdrop-filter:blur(3px)}
+.dialog-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:23px 24px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:1}
+.dialog-head h2{font-size:23px}.dialog-head p{font-size:12px;color:var(--muted);margin-top:5px}
+.dialog-body{padding:22px 24px 24px}
+.dialog-body>p{color:var(--muted);font-size:14px;margin-bottom:17px}
+.dialog-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:23px}
+.attachments{display:grid;gap:8px;margin:8px 0}
+.attachment{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:8px 10px;background:var(--soft);border-radius:9px;font-size:12px}
+.attachment span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.attachment .icon-btn{width:25px;height:25px}
+.file-button{cursor:pointer;display:inline-flex}
+.file-button input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.file-button:focus-within{outline:3px solid #7bb69a;outline-offset:3px}
+.preview-mail{border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.preview-mail .mail-header{padding:14px 17px;background:var(--soft);font-size:13px;overflow-wrap:anywhere;display:grid;gap:4px}
+.preview-mail .mail-body{padding:22px 17px;white-space:pre-wrap;overflow-wrap:anywhere;min-height:110px;font-size:14px}
+.inline-alert{background:var(--warn-bg);color:#805b32;font-size:12px;padding:11px 13px;border-radius:10px;margin:10px 0 14px}
+.confirm-copy{margin:0;font-size:14px;color:var(--muted)}
+.setup-steps{display:grid;gap:12px;padding-top:6px}
+.setup-steps .action-item{align-items:flex-start;justify-content:flex-start;padding:8px 0;border:0}
+.setup-steps .step-circle{flex:none;width:29px;height:29px}
+.toast{position:fixed;bottom:24px;right:24px;z-index:100;background:var(--deep);color:white;padding:14px 18px;border-radius:12px;box-shadow:0 8px 28px #183a3330;max-width:calc(100vw - 36px);font-size:13px;display:none}
+.toast.show{display:flex;align-items:center;gap:10px;animation:arrive .2s ease-out}
+.mobile-nav{display:none}
+@media(max-width:1130px){
+ .shell{grid-template-columns:215px minmax(0,1fr)}.sidebar{padding:28px 14px 20px}.main{padding:27px 27px 40px}.overview-grid,.lower-grid{gap:14px}.hero{padding:25px 24px}.plan-card{padding:21px 19px}.stat{padding:15px 13px}.stats{gap:9px}.stat-icon{width:38px;height:38px}.hero-art{right:-55px;opacity:.65}
+}
+@media(max-width:900px) and (min-width:721px){.shell{grid-template-columns:76px minmax(0,1fr)}.sidebar{padding:25px 10px}.brand{padding:0;justify-content:center}.brand-copy,.nav-label,.nav-btn span:not(.nav-icon),.sidebar-bottom{display:none}.nav{margin-top:45px}.nav-btn{justify-content:center;padding:13px}.main{padding:25px 22px 40px}}
+@media(max-width:720px){
+ .shell{display:block}.sidebar{display:none}.main{padding:18px 16px calc(112px + env(safe-area-inset-bottom));max-width:none}
+ .topbar{margin-bottom:28px;align-items:center}.breadcrumb{display:none}.mobile-brand{display:flex;gap:8px;padding:0}.mobile-brand .logo{width:35px;height:35px;border-radius:11px}.mobile-brand .logo:before,.mobile-brand .logo:after{width:15px;height:15px}.mobile-brand .logo-dot{right:7px;top:6px;width:4px;height:4px}.mobile-brand .wordmark{font-size:23px}.mobile-brand .brand-note{display:none}.avatar{width:34px;height:34px;font-size:13px}.preview-tag{font-size:10px;padding:5px 8px}.top-right{gap:8px}
+ .page-heading{margin-bottom:20px;align-items:flex-start;gap:12px}.page-heading p{font-size:13px;margin-top:8px;line-height:1.45}.page-heading .eyebrow{font-size:10px}h1{font-size:31px}
+ .overview-grid,.lower-grid,.settings-layout,.checkin-grid{grid-template-columns:1fr;gap:13px}.hero{min-height:267px;padding:24px 21px}.hero-art{right:-43px;opacity:.73;width:210px;height:210px}.hero-title{font-size:29px;max-width:270px}.hero-copy{max-width:245px;font-size:13px}.hero-bottom{gap:12px}.hero-bottom .btn{font-size:13px;padding:10px 14px}.stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:13px}.stat{padding:13px 10px;display:flex;flex-direction:column;align-items:flex-start;gap:9px}.stat-icon{width:35px;height:35px;border-radius:10px}.stat-icon .ui-icon{width:19px;height:19px}.stat-value{font-size:21px}.stat-label{font-size:11px}
+ .section-heading{margin-top:25px}.section-heading h2{font-size:20px}.lower-grid .section-heading{margin-bottom:11px}.notice{font-size:12px;margin-top:18px}
+ .mobile-nav{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;background:#fffffff5;border-top:1px solid var(--line);z-index:20;padding:8px 8px calc(8px + env(safe-area-inset-bottom));backdrop-filter:blur(14px);box-shadow:0 -5px 25px #274b3410}
+ .mobile-nav .nav-btn{flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:10px;padding:8px 3px;font-size:10px;min-height:54px}.mobile-nav .nav-btn .nav-icon{width:21px;height:21px}.mobile-nav .nav-btn.active{background:#e9f1e9}
+ .message-grid{grid-template-columns:1fr;gap:12px}.message-row{padding:14px 12px;gap:9px}.message-row .message-avatar{width:33px;height:33px;border-radius:10px}.message-row .message-details strong{font-size:13px}.message-row .message-details span{font-size:11px}.message-row .pill{font-size:9px;padding:4px 7px}.message-row .icon-btn{width:28px}.toolbar{gap:9px}.search{max-width:none;min-width:120px}.filter{padding:8px 12px}.panel{padding:20px}.msg-card{padding:18px}.settings-layout>div+div{margin-top:0}.toast{bottom:calc(85px + env(safe-area-inset-bottom));right:16px}.dialog-head{padding:19px 18px 15px}.dialog-body{padding:18px}.dialog-actions .btn{flex:1}.page-heading>.btn{min-height:41px;font-size:12px;padding:9px 12px}
+}
+@media(max-width:360px){.main{padding-left:12px;padding-right:12px}.hero-art{opacity:.35}.hero-copy{max-width:260px}.stat{padding:11px 7px}.form-row{grid-template-columns:1fr}.mobile-brand .wordmark{font-size:20px}.top-right{gap:5px}.preview-tag{padding:4px 6px}.avatar{width:31px;height:31px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* First-run guided setup */
+body.onboarding .shell,body.onboarding .mobile-nav{display:none}
+#onboarding{display:none;min-height:100dvh}
+body.onboarding #onboarding{display:block}
+.wizard-header{display:flex;justify-content:space-between;align-items:center;gap:16px;max-width:1160px;margin:0 auto;padding:24px 30px}
+.wizard-header .brand{padding:0}
+.wizard-body{display:grid;grid-template-columns:280px minmax(0,1fr);gap:28px;align-items:stretch;max-width:1050px;margin:22px auto 0;padding:0 24px 50px}
+.wizard-aside{background:var(--deep);color:#f0f6ef;border-radius:22px;padding:30px 24px;position:relative;overflow:hidden}
+.wizard-aside:after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 90% 0%,#34765a 0%,transparent 65%);pointer-events:none}
+.wizard-aside>*{position:relative;z-index:1}
+.wizard-aside h2{font-size:24px;letter-spacing:-.9px;line-height:1.22;margin-bottom:10px;font-weight:650}
+.wizard-aside>p{font-size:13px;color:#c6dccd;margin-bottom:30px}
+.wizard-steps{list-style:none;padding:0;margin:0;display:grid;gap:7px}
+.wizard-steps li{display:flex;gap:11px;align-items:center;padding:9px 8px;color:#bbd3c2;font-size:13px;border-radius:11px}
+.wizard-steps li.current{background:#ffffff16;color:#fff;font-weight:650}
+.wizard-steps li.done{color:#e0eddf}
+.wizard-step-icon{width:27px;height:27px;border:1px solid #86a99280;border-radius:50%;display:grid;place-items:center;color:#c3d7c5;font-size:11px;flex:none}
+.wizard-steps li.current .wizard-step-icon{background:#d9ecdb;border-color:#d9ecdb;color:var(--deep);font-weight:750}
+.wizard-steps li.done .wizard-step-icon{background:#31694e;color:#e1f1e0;border-color:#679e78;font-weight:700}
+.wizard-aside .wizard-aside-note{margin-top:34px;border-top:1px solid #ffffff27;padding-top:17px;color:#c6dccd;font-size:12px;line-height:1.5}
+.wizard-card{background:white;border:1px solid var(--line);box-shadow:var(--shadow);border-radius:22px;min-width:0;display:flex;flex-direction:column;padding:29px 35px 28px;min-height:526px}
+.wizard-progress{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:11px;font-weight:650;margin-bottom:24px}
+.wizard-track{height:5px;flex:1;border-radius:8px;background:#e9efe9;overflow:hidden}
+.wizard-track span{height:100%;display:block;background:#4b9673;transition:width .25s;width:0}
+#wizard-content{flex:1;min-width:0;animation:arrive .2s ease-out}
+.wizard-title{font-size:clamp(26px,3.4vw,36px);letter-spacing:-1.3px;line-height:1.15;font-weight:660;max-width:620px;margin-bottom:12px}
+.wizard-intro{font-size:15px;color:var(--muted);line-height:1.55;max-width:550px;margin-bottom:21px}
+.wizard-visual{display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#edf4ed,#d9eadc);border:1px solid #dfe9df;border-radius:16px;padding:19px;min-height:117px;margin:0 0 20px;position:relative;overflow:hidden}
+.wizard-visual .logo{width:69px;height:69px;border-radius:22px;box-shadow:0 7px 18px #385a3d25;flex:none;z-index:1}
+.wizard-visual .logo:before,.wizard-visual .logo:after{width:29px;height:29px;border-width:3px}
+.wizard-visual .logo:before{transform:translate(-7px,5px)}.wizard-visual .logo:after{transform:translate(7px,-5px)}
+.wizard-visual .logo-dot{right:12px;top:12px;width:7px;height:7px}
+.wizard-orbit{height:140px;width:140px;position:absolute;border:1px solid #86a38a3d;border-radius:50%}
+.wizard-orbit.o2{height:220px;width:220px}
+.wizard-orbit.o3{height:305px;width:305px}
+.wizard-values{display:grid;gap:11px;margin-bottom:19px}
+.wizard-value{display:flex;gap:12px;align-items:flex-start}
+.wizard-value .stat-icon{width:38px;height:38px}
+.wizard-value h3{font-size:14px;margin:0 0 2px}.wizard-value p{font-size:12px;color:var(--muted)}
+.wizard-callout{background:var(--soft);padding:14px 16px;border-radius:12px;color:var(--ink);font-size:13px;margin:16px 0;display:flex;gap:10px;align-items:flex-start}
+.wizard-callout .ui-icon{color:var(--accent);margin-top:1px}
+.wizard-callout p{color:var(--muted);font-size:12px;margin-top:2px}
+.wizard-choice-row{display:flex;flex-wrap:wrap;gap:8px;margin:9px 0 14px}
+.wizard-choice{border:1px solid #cddbd1;background:white;padding:10px 15px;border-radius:11px;color:var(--deep);font-weight:650;font-size:13px}
+.wizard-choice.selected{background:#e5f0e5;border-color:#6c9d7f}
+.wizard-field-box{border:1px solid var(--line);border-radius:14px;padding:17px;margin:0 0 15px}
+.wizard-field-box>.field:last-child{margin-bottom:0}
+.wizard-form{display:grid;gap:0}
+.wizard-footer{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:20px;border-top:1px solid var(--line);padding-top:19px}
+.wizard-actions{display:flex;gap:9px;flex-wrap:wrap;margin-left:auto}
+.wizard-footer .btn-primary{min-width:140px}
+.wizard-summary{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin:0 0 17px}
+.wizard-summary-row{display:flex;justify-content:space-between;gap:13px;padding:13px 16px;border-bottom:1px solid var(--line);align-items:flex-start}
+.wizard-summary-row:last-child{border:0}
+.wizard-summary-row span{font-size:13px;color:var(--muted)}
+.wizard-summary-row strong{font-size:13px;font-weight:650;text-align:right;max-width:60%;overflow-wrap:anywhere}
+.wizard-preview-note{font-size:11px;color:var(--muted);padding:0 30px 20px;text-align:center}
+@media(max-width:850px){.wizard-body{grid-template-columns:210px minmax(0,1fr);gap:15px;padding:0 17px 32px}.wizard-aside{padding:25px 17px}.wizard-card{padding:25px 24px}}
+@media(max-width:680px){.wizard-header{padding:19px 16px 12px}.wizard-header .brand-note{display:none!important}.wizard-header .logo{width:35px;height:35px;border-radius:11px}.wizard-header .wordmark{font-size:23px}.wizard-body{display:block;margin:10px auto 0;padding:0 12px 22px}.wizard-aside{display:none}.wizard-card{padding:23px 19px 20px;min-height:0;border-radius:18px}.wizard-title{font-size:29px;letter-spacing:-1px}.wizard-progress{margin-bottom:20px}.wizard-intro{font-size:14px;margin-bottom:18px}.wizard-footer{margin-top:16px}.wizard-actions{flex:1;justify-content:flex-end}.wizard-actions .btn{flex:1}.wizard-footer .btn-primary{min-width:120px}.wizard-summary-row{padding:12px}.wizard-visual{min-height:104px;margin-bottom:16px}.wizard-preview-note{padding:0 18px 18px}.wizard-field-box{padding:13px}}
+@media(max-width:360px){.wizard-card{padding:20px 14px}.wizard-footer .btn{padding:10px 11px}.wizard-title{font-size:26px}.wizard-actions{gap:6px}}
+
+/* StillHere identity — selected concept D: Connection. */
+.logo{background:transparent url("data:image/png;base64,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") center/100% 100% no-repeat}
+.logo:before,.logo:after,.logo-dot{display:none!important}
+.wordmark span{font-weight:inherit}
+
+.recipient-editor{display:grid;gap:9px;margin-bottom:17px}
+.recipient-editor legend{font-size:13px;font-weight:650;margin-bottom:8px}
+.recipient-list{display:grid;gap:10px}
+.recipient-card{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fbfdfb;min-width:0}
+.recipient-card .field{margin-bottom:0}
+.recipient-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.recipient-card-head strong{font-size:12px;color:var(--muted)}
+.recipient-card-head .icon-btn{width:auto;height:28px;gap:3px;padding:5px 7px;display:flex;font-size:11px}
+.recipient-card-head .ui-icon{width:14px;height:14px}
+.recipient-editor .add-recipient{justify-self:start;min-height:41px}
+.group-warning{background:#f9f5e9;border:1px solid #e9ddbf;border-radius:12px;padding:13px;color:#735831;font-size:12px}
+.group-warning[hidden]{display:none}
+.group-warning p{margin:3px 0 0;line-height:1.5}
+.group-warning label{display:flex;gap:9px;align-items:flex-start;font-weight:650;margin-top:12px;font-size:12px;cursor:pointer}
+.group-warning input{width:17px;height:17px;flex:none;margin:1px 0;accent-color:var(--accent)}
+.recipient-to-list{display:grid;gap:6px;margin:3px 0}
+.recipient-to-list span{font-size:12px;overflow-wrap:anywhere}
+.group-mark{font-size:10px;font-weight:650;line-height:1.2;color:var(--accent);white-space:nowrap}
+@media(max-width:480px){.recipient-card .form-row{grid-template-columns:1fr;gap:9px}.recipient-card{padding:11px}.group-warning{padding:12px}}
+
+
+.recipient-actions{display:flex;gap:8px;flex-wrap:wrap}
+.recipient-actions .btn{min-height:42px}
+.contact-picker{padding:14px;border:1px solid #cbded0;border-radius:14px;background:#f4f8f4;display:grid;gap:12px;min-width:0}
+.contact-picker[hidden]{display:none}
+.contact-picker h3{font-size:15px;font-weight:650}
+.contact-picker .contact-note{font-size:11px;color:var(--muted);margin-top:3px}
+.contact-search{max-width:none!important}
+.contact-list{max-height:250px;overflow:auto;display:grid;gap:6px;min-width:0;overscroll-behavior:contain}
+.contact-row{display:flex;gap:10px;align-items:center;padding:10px 11px;background:white;border:1px solid var(--line);border-radius:11px;cursor:pointer;min-width:0}
+.contact-row.already-added{opacity:.65;cursor:default}
+.contact-row input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--accent);margin:0}
+.contact-row .contact-detail{min-width:0;flex:1}
+.contact-detail strong{display:block;font-weight:650;font-size:12px}
+.contact-detail span{display:block;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.contact-row .message-avatar{width:32px;height:32px;flex:none;border-radius:10px;font-size:12px}
+.contact-picker-footer{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.contact-picker-footer .btn{min-height:39px;font-size:12px}
+.contact-empty{font-size:12px;color:var(--muted);padding:12px;text-align:center}
+@media(max-width:480px){.recipient-actions .btn{flex:1;padding:9px 11px;font-size:12px}.contact-picker{padding:12px}.contact-picker-footer .btn{flex:1}}
+
+</style>
+</head>
+<body>
+
+<section id="onboarding" aria-label="StillHere welcome and setup">
+<header class="wizard-header">
+<div class="brand"><span class="logo" aria-hidden="true"><i class="logo-dot"></i></span><span class="brand-copy"><span class="wordmark">Still<span>Here</span></span><span class="brand-note" style="display:block">Your choices, your peace of mind.</span></span></div>
+<span class="preview-tag"><i class="dot"></i> Preview only</span>
+</header>
+<div class="wizard-body">
+<aside class="wizard-aside"><h2>At your own pace.</h2><p>We'll help you understand each choice before you make it.</p><ol class="wizard-steps" id="wizard-steps"></ol><div class="wizard-aside-note">You can change your release settings, recipients and messages whenever you need to.</div></aside>
+<div class="wizard-card"><div class="wizard-progress"><span id="wizard-progress-label">Step 1 of 6</span><div class="wizard-track" aria-hidden="true"><span id="wizard-progress-fill"></span></div></div><div id="wizard-content"></div><div id="wizard-footer" class="wizard-footer"></div></div>
+</div>
+<p class="wizard-preview-note">This is a local UI prototype. Use example information only; no service is connected and nothing is sent.</p>
+</section>
+
+<div class="shell">
+<aside class="sidebar">
+<a href="#overview" class="brand" aria-label="StillHere overview"><span class="logo" aria-hidden="true"><i class="logo-dot"></i></span><span class="brand-copy"><span class="wordmark">Still<span>Here</span></span><span class="brand-note" style="display:block">Your choices, your peace of mind.</span></span></a>
+<div class="nav-label">Your workspace</div>
+<nav class="nav" aria-label="Main navigation">
+<button class="nav-btn active" data-page="overview"><span class="nav-icon" data-icon="home"></span><span>Overview</span></button>
+<button class="nav-btn" data-page="messages"><span class="nav-icon" data-icon="mail"></span><span>Messages</span></button>
+<button class="nav-btn" data-page="checkins"><span class="nav-icon" data-icon="pulse"></span><span>Check-ins</span></button>
+<button class="nav-btn" data-page="settings"><span class="nav-icon" data-icon="settings"></span><span>Settings</span></button>
+</nav>
+<div class="sidebar-bottom"><div class="side-note"><div class="tiny-row"><i class="dot"></i><strong>Not connected</strong></div><span>Your personal service is not yet set up in this preview.</span><button data-action="setup">View setup <span aria-hidden="true">↗</span></button></div><p class="version">StillHere · UI preview</p></div>
+</aside>
+<main class="main">
+<header class="topbar">
+<a href="#overview" class="brand mobile-brand" aria-label="StillHere overview"><span class="logo" aria-hidden="true"><i class="logo-dot"></i></span><span class="wordmark">Still<span>Here</span></span></a>
+<div class="breadcrumb" id="breadcrumb">Your workspace / Overview</div>
+<div class="top-right"><span class="preview-tag"><i class="dot"></i> Demo mode</span><button class="avatar" data-page="settings" aria-label="Account settings">S</button></div>
+</header>
+<section class="page active" id="page-overview" aria-labelledby="overview-title">
+<div class="page-heading"><div><p class="eyebrow">Your space</p><h1 id="overview-title">Good to see you.</h1><p>Decide what to share, who receives it and when.</p></div></div>
+<div class="overview-grid">
+<article class="card hero" data-hero>
+<div class="hero-art" aria-hidden="true"><i class="orbit-dot"></i><i class="orbit-dot two"></i><div class="check-art">✓</div></div>
+<div><div class="status-line"><i class="dot"></i><span data-status>Check-ins up to date</span></div><h2 class="hero-title" data-hero-title>You're all set.</h2><p class="hero-copy" data-hero-copy>Whenever you check in, your messages stay on hold. You're in control.</p></div>
+<div class="hero-bottom"><button class="btn btn-light" data-action="checkin"><span class="ui-icon" data-icon="check"></span>I'm here</button><div class="last-label">Last demo check-in<strong data-last-checkin>Today</strong></div></div>
+</article>
+<article class="card plan-card"><div class="card-title"><h2>Your release schedule</h2><span class="ui-icon" data-icon="calendar"></span></div><p class="subtle">What happens if you miss your check-ins.</p>
+<div class="schedule">
+<div class="step"><span class="step-circle">1</span><div><strong>Inactivity period</strong><span>Time before a warning</span></div><div class="step-val" data-warning>7 days</div></div>
+<div class="step"><span class="step-circle">2</span><div><strong>Grace period</strong><span>Time to respond after warning</span></div><div class="step-val" data-grace>3 days</div></div>
+<div class="step"><span class="step-circle">3</span><div><strong>Message delivery</strong><span>Only eligible messages</span></div><div class="step-val">If unconfirmed</div></div>
+</div><div class="card-footer"><span class="subtle">Your default schedule</span><button class="btn btn-ghost" data-page="settings">Edit schedule <span aria-hidden="true">→</span></button></div></article>
+</div>
+<div class="stats">
+<button class="card stat" data-page="messages"><span class="stat-icon"><span class="ui-icon" data-icon="mail"></span></span><div><div class="stat-value" id="stat-messages">3</div><div class="stat-label">Messages</div></div></button>
+<button class="card stat" data-page="messages"><span class="stat-icon"><span class="ui-icon" data-icon="users"></span></span><div><div class="stat-value" id="stat-recipients">3</div><div class="stat-label">Recipients</div></div></button>
+<button class="card stat" data-action="ready-messages"><span class="stat-icon"><span class="ui-icon" data-icon="check-circle"></span></span><div><div class="stat-value" id="stat-ready">2</div><div class="stat-label">Ready to review</div></div></button>
+</div>
+<div class="lower-grid">
+<div><div class="section-heading"><div><h2>Your messages</h2><p>Prepared for the right people.</p></div><button class="btn btn-ghost" data-page="messages">View all <span aria-hidden="true">→</span></button></div><div class="card list-card" id="dashboard-messages"></div><button class="btn btn-ghost" data-action="new-message" style="margin-top:8px"><span class="ui-icon" data-icon="plus"></span> Create a message</button></div>
+<div><div class="section-heading"><div><h2>Recent activity</h2><p>A little reassurance.</p></div><button class="btn btn-ghost" data-page="checkins">View <span aria-hidden="true">→</span></button></div><div class="card activity" id="dashboard-activity"></div></div>
+</div>
+<div class="notice"><span class="ui-icon" data-icon="info"></span><p><strong>This is a safe preview.</strong> Your changes stay in this open page only. No personal service is connected, no emails will be sent, and files will not be uploaded. Please use example information.</p></div>
+</section>
+<section class="page" id="page-messages" aria-labelledby="messages-title">
+<div class="page-heading"><div><p class="eyebrow">Your workspace</p><h1 id="messages-title">Messages</h1><p>Write to an individual or a group, choose what to share, and decide when.</p></div><button class="btn btn-primary" data-action="new-message"><span class="ui-icon" data-icon="plus"></span> New message</button></div>
+<div class="toolbar"><div class="filters" aria-label="Filter messages"><button class="filter active" data-filter="all">All <span id="count-all"></span></button><button class="filter" data-filter="ready">Ready</button><button class="filter" data-filter="draft">Drafts</button></div><label class="search"><span class="ui-icon" data-icon="search"></span><input id="message-search" type="search" placeholder="Search messages" aria-label="Search messages"></label></div>
+<div class="message-grid" id="message-grid"></div>
+<div class="notice"><span class="ui-icon" data-icon="lock"></span><p><strong>You decide what is shared.</strong> Group messages have visible recipients. Separate messages stay separate. This preview never delivers or uploads anything.</p></div>
+</section>
+<section class="page" id="page-checkins" aria-labelledby="checkins-title">
+<div class="page-heading"><div><p class="eyebrow">Your workspace</p><h1 id="checkins-title">Check-ins</h1><p>Manage your check-ins and take a break whenever you need to.</p></div></div>
+<div class="checkin-grid">
+<article class="card hero" data-hero><div class="hero-art" aria-hidden="true"><i class="orbit-dot"></i><i class="orbit-dot two"></i><div class="check-art">✓</div></div><div><div class="status-line"><i class="dot"></i><span data-status>Check-ins up to date</span></div><h2 class="hero-title" data-hero-title>You're all set.</h2><p class="hero-copy" data-hero-copy>Whenever you check in, your messages stay on hold. You're in control.</p></div><div class="hero-bottom"><button class="btn btn-light" data-action="checkin"><span class="ui-icon" data-icon="check"></span>I'm here</button><div class="last-label">Last demo check-in<strong data-last-checkin>Today</strong></div></div></article>
+<article class="card panel"><h2>Take a break</h2><p>Preview a temporary pause for travel, time offline, or whenever you won't check in.</p><div class="backend-summary"><span class="stat-icon"><span class="ui-icon" data-icon="pause"></span></span><div><strong id="pause-status">No pause scheduled</strong><p id="pause-desc">Your example monitoring runs as normal.</p></div></div><button class="btn btn-secondary" id="pause-button" data-action="pause">Schedule a pause</button></article>
+</div>
+<div class="checkin-history"><div class="section-heading"><h2>Activity</h2></div><div class="card activity" id="full-activity"></div></div>
+<div class="section-heading"><h2>Try the check-in flow</h2></div>
+<div class="card panel"><h3>Test your release process</h3><p>These controls simulate the warning, grace period and eligibility stages to show how the service would respond. Nothing is delivered.</p><div class="sim-controls"><button class="btn btn-secondary" data-action="simulate-warning"><span class="ui-icon" data-icon="clock"></span> Simulate missed check-in &amp; warning</button><button class="btn btn-secondary" data-action="simulate-grace"><span class="ui-icon" data-icon="mail"></span> Simulate end of grace period</button><button class="btn btn-secondary" data-action="checkin"><span class="ui-icon" data-icon="check"></span> Simulate a return / check-in</button></div></div>
+</section>
+<section class="page" id="page-settings" aria-labelledby="settings-title">
+<div class="page-heading"><div><p class="eyebrow">Your workspace</p><h1 id="settings-title">Settings</h1><p>Your release settings, preferences and personal service.</p></div></div>
+<div class="settings-layout">
+<div><article class="card panel"><h2>Check-in schedule</h2><p>Choose the default timing for your messages. A warning comes before a grace period begins.</p>
+<form id="plan-form">
+<div class="form-row"><div class="field"><label for="warning-days">Warn me after</label><input id="warning-days" name="warning" type="number" min="1" max="365" required><small>Calendar days without a check-in</small></div><div class="field"><label for="grace-days">Give me another</label><input id="grace-days" name="grace" type="number" min="1" max="365" required><small>Calendar days after the warning</small></div></div>
+<div class="field"><label for="time-zone">Time zone</label><select id="time-zone"></select><small>Used to interpret calendar days.</small></div>
+<div class="field"><label for="owner-email">Warning email</label><input type="email" id="owner-email" placeholder="you@example.com"><small>In the completed service, warning emails would go to this address. Use an example email here.</small></div>
+<div class="form-footer"><button class="btn btn-primary" type="submit">Save preferences</button></div></form></article>
+<article class="card panel"><h2>Check-in device</h2><p>In the completed app, a device you use regularly could report meaningful use. Manual confirmation will also be available.</p><div class="backend-summary"><span class="stat-icon"><span class="ui-icon" data-icon="phone"></span></span><div><strong>No device paired</strong><p>Device pairing is under development and is not available in this preview.</p></div></div><button class="btn btn-secondary" data-action="setup">View guided setup</button></article></div>
+<div><article class="card panel"><h2>Personal service</h2><p>StillHere is being designed to use a backend you own, rather than a central StillHere server.</p><div class="backend-summary"><span class="stat-icon"><span class="ui-icon" data-icon="cloud"></span></span><div><strong>Not connected</strong><p>Google service setup is under development.</p></div></div><button class="btn btn-primary" data-action="setup">Explore connection setup</button></article>
+<article class="card panel"><h2>Privacy &amp; control</h2><div class="action-item"><div><h3>Guided setup</h3><p>Learn how StillHere works from the beginning.</p></div><button class="btn btn-secondary" data-action="restart-wizard">Open guide</button></div><div class="action-list"><div class="action-item"><div><h3>Demo data</h3><p>Clear changes and restore the examples.</p></div><button class="btn btn-secondary" data-action="reset">Reset</button></div><div class="action-item"><div><h3>Storage and delivery</h3><p>How this interface preview handles your information.</p></div><button class="btn btn-ghost" data-action="privacy">Read more</button></div></div></article></div>
+</div>
+</section>
+</main>
+</div>
+<nav class="mobile-nav" aria-label="Mobile navigation">
+<button class="nav-btn active" data-page="overview"><span class="nav-icon" data-icon="home"></span><span>Overview</span></button><button class="nav-btn" data-page="messages"><span class="nav-icon" data-icon="mail"></span><span>Messages</span></button><button class="nav-btn" data-page="checkins"><span class="nav-icon" data-icon="pulse"></span><span>Check-ins</span></button><button class="nav-btn" data-page="settings"><span class="nav-icon" data-icon="settings"></span><span>Settings</span></button>
+</nav>
+<dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-subtitle"><div class="dialog-head"><div><h2 id="dialog-title"></h2><p id="dialog-subtitle"></p></div><button class="icon-btn" data-action="close-dialog" aria-label="Close dialog"><span class="ui-icon" data-icon="close"></span></button></div><div class="dialog-body" id="dialog-body"></div></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"><span class="ui-icon" data-icon="check-circle"></span><span id="toast-text"></span></div>
+<script>
+'use strict';
+// The demo adapter is deliberately in-memory. Replace with authenticated backend operations
+// after StillHere's API, device pairing, storage, and delivery safeguards are implemented.
+const icons={
+ home:'<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',
+ mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>',
+ pulse:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+ settings:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.7" fill="white"/><circle cx="15" cy="17" r="2.7" fill="white"/>',
+ check:'<path d="m5 12 4.5 4.5L19 7"/>',
+ 'check-circle':'<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>',
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m3 0h1"/>',
+ users:'<circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M17 4a3 3 0 0 1 0 6m1 4a5 5 0 0 1 3 4v2"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ chevron:'<path d="m9 6 6 6-6 6"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".6" fill="currentColor"/>',
+ lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
+ search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ pause:'<circle cx="12" cy="12" r="9"/><path d="M10 8v8m4-8v8"/>',
+ phone:'<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10 17h4"/>',
+ cloud:'<path d="M6 18a4.5 4.5 0 0 1-.5-9A6.5 6.5 0 0 1 18 8a5 5 0 0 1 0 10Z"/>',
+ close:'<path d="m6 6 12 12M18 6 6 18"/>',
+ attachment:'<path d="m8 13 6.5-6.5a3 3 0 0 1 4 4L10 19a5 5 0 0 1-7-7l9-9"/>',
+ edit:'<path d="m5 16 10-10a3 3 0 0 1 4 4L9 20H4zM13 8l4 4"/>',
+ eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+ trash:'<path d="M4 7h16m-13 0 1 14h8l1-14M9 7V4h6v3m-4 4v6m2-6v6"/>'
+};
+function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+(icons[name]||'')+'</svg>'}
+function hydrateIcons(root=document){root.querySelectorAll('[data-icon]').forEach(el=>{el.innerHTML=icon(el.dataset.icon)})}
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now=()=>Date.now();
+const newId=()=>globalThis.crypto?.randomUUID?.()||'m-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+let state, currentPage='overview', filter='all', searchTerm='', editingAttachments=[], toastTimer, dialogReturn=null;
+function seededState(){
+ const t=now();
+ return {lastCheckin:t,stage:'active',pauseUntil:'',settings:{warning:7,grace:3,zone:'Europe/London',email:''},
+ messages:[
+ {id:'sample-1',recipients:[{name:'Alex Morgan',email:'alex@example.com'}],subject:'A few important things',body:'Hi Alex,\n\nI wanted to leave these notes somewhere you could find them if I am ever unable to check in. Please take your time and get in touch with the people listed in the notes.\n\nTake care.',status:'ready',policy:'default',warning:7,grace:3,attachments:[{id:'a1',name:'Important information.pdf',size:24576}]},
+ {id:'sample-2',recipients:[{name:'Sam Taylor',email:'sam@example.com'},{name:'Jamie Ellis',email:'jamie@example.com'}],subject:'Information for our project',body:'Hi Sam and Jamie,\n\nHere is the same information for both of you about the project and where to find the notes we discussed. Please coordinate with each other if needed.',status:'ready',policy:'default',warning:7,grace:3,attachments:[]},
+ {id:'sample-3',recipients:[{name:'Jamie Ellis',email:'jamie@example.com'}],subject:'Something I want to share',body:'A few things I would like to put into words…',status:'draft',policy:'custom',warning:10,grace:5,attachments:[]}
+ ],activity:[{text:'Example check-in recorded',type:'check-circle',at:t},{text:'Example message marked ready',type:'mail',at:t-5*3600000},{text:'Example release schedule created',type:'calendar',at:t-86400000}]};
+}
+state=seededState();
+function days(n){return n+' day'+(Number(n)===1?'':'s')}
+function timeText(ts){return new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:state.settings.zone}).format(ts)}
+function dateText(value){if(!value)return '';return new Intl.DateTimeFormat('en-GB',{dateStyle:'long',timeZone:'UTC'}).format(new Date(value+'T12:00:00Z'))}
+function todayInZone(){return new Intl.DateTimeFormat('en-CA',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:state.settings.zone}).formatToParts(new Date()).filter(x=>x.type!=='literal').map(x=>({[x.type]:x.value})).reduce((a,b)=>Object.assign(a,b),{})}
+function isoToday(){const p=todayInZone();return p.year+'-'+p.month+'-'+p.day}
+function logActivity(text,type='check-circle'){state.activity.unshift({text,type,at:now()});state.activity=state.activity.slice(0,50)}
+function toast(message){$('#toast-text').textContent=message;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),4000)}
+function navigate(page,{scroll=true,hash=true}={}){
+ if(!['overview','messages','checkins','settings'].includes(page))page='overview';
+ currentPage=page;$$('.page').forEach(p=>p.classList.toggle('active',p.id==='page-'+page));
+ $$('.nav-btn').forEach(b=>{const selected=b.dataset.page===page;b.classList.toggle('active',selected);selected?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')});
+ $('#breadcrumb').textContent='Your workspace / '+({'overview':'Overview','messages':'Messages','checkins':'Check-ins','settings':'Settings'}[page]);
+ if(hash&&location.hash!=='#'+page)history.replaceState(null,'','#'+page);
+ if(scroll)window.scrollTo({top:0,behavior:'instant'});
+ if(page==='settings')renderPlanForm();
+ if(page==='messages')renderMessages();
+}
+function initials(name){const n=(name||'?').trim().split(/\s+/);return n.slice(0,2).map(x=>x[0]||'').join('').toUpperCase()}
+
+function recipientsFor(m){return Array.isArray(m.recipients)?m.recipients:[]}
+function cleanRecipients(rows){return rows.map(r=>({name:String(r.name||'').trim(),email:String(r.email||'').trim()})).filter(r=>r.name||r.email)}
+function duplicateRecipient(rows){const seen=new Set();for(let i=0;i<rows.length;i++){const email=String(rows[i].email||'').trim().toLowerCase();if(!email)continue;if(seen.has(email))return i;seen.add(email)}return -1}
+function recipientNames(m){return cleanRecipients(recipientsFor(m)).map(r=>r.name||r.email).join(', ')}
+function recipientCount(m){return cleanRecipients(recipientsFor(m)).length}
+function recipientAvatar(m){return recipientCount(m)>1?'<span class="ui-icon" data-icon="users"></span>':esc(initials(recipientNames(m)||'?'))}
+function recipientLabel(m){const count=recipientCount(m);return count>1?'Group · '+count+' recipients':recipientNames(m)||'Recipient not set'}
+function recipientDetail(m){const rows=cleanRecipients(recipientsFor(m));return rows.length>1?recipientNames(m):rows[0]?.email||'No email address'}
+function recipientSearch(m){return recipientsFor(m).flatMap(r=>[r.name,r.email]).join(' ')}
+function statusPill(message){return '<span class="pill '+message.status+'">'+(message.status==='ready'?'Ready':'Draft')+'</span>'}
+function messageRow(m,i){return '<div class="message-row"><div class="message-avatar '+(['','alt','third'][i%3])+'">'+recipientAvatar(m)+'</div><div class="message-details"><strong>'+esc(m.subject||'Untitled message')+'</strong><span>'+esc(recipientCount(m)>1?'Group · '+recipientNames(m):recipientNames(m)||'No recipient')+'</span></div>'+statusPill(m)+'<button class="icon-btn" data-action="edit-message" data-id="'+esc(m.id)+'" aria-label="Edit '+esc(m.subject||'message')+'"><span class="ui-icon" data-icon="chevron"></span></button></div>'}
+function activityHTML(items){return items.map(a=>'<div class="activity-item"><span class="activity-mark"><span class="ui-icon" data-icon="'+esc(a.type)+'"></span></span><div><p>'+esc(a.text)+'</p><time datetime="'+new Date(a.at).toISOString()+'">'+esc(timeText(a.at))+'</time></div></div>').join('')}
+function messageTiming(m){return m.policy==='custom'?days(m.warning)+' + '+days(m.grace):'Default schedule'}
+function renderDashboard(){
+ $('#stat-messages').textContent=state.messages.length;
+ $('#stat-recipients').textContent=new Set(state.messages.flatMap(m=>recipientsFor(m).map(r=>String(r.email||'').trim().toLowerCase())).filter(Boolean)).size;
+ $('#stat-ready').textContent=state.messages.filter(m=>m.status==='ready').length;
+ $('#dashboard-messages').innerHTML=state.messages.length?state.messages.slice(0,3).map(messageRow).join(''):'<div class="empty"><h3>No messages yet</h3><p>Write your first message when you are ready.</p></div>';
+ $('#dashboard-activity').innerHTML=activityHTML(state.activity.slice(0,3));
+}
+function renderMessages(){
+ $('#count-all').textContent='('+state.messages.length+')';
+ $$('.filter').forEach(b=>{const active=b.dataset.filter===filter;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))});
+ const shown=state.messages.filter(m=>(filter==='all'||m.status===filter)&&(!searchTerm||[m.subject,recipientSearch(m),m.body].join(' ').toLowerCase().includes(searchTerm.toLowerCase())));
+ $('#message-grid').innerHTML=shown.length?shown.map((m,i)=>'<article class="card msg-card"><div class="msg-card-head"><div class="message-avatar '+(['','alt','third'][i%3])+'">'+recipientAvatar(m)+'</div><div class="message-details"><strong>'+esc(recipientLabel(m))+'</strong><span>'+esc(recipientDetail(m))+'</span></div>'+statusPill(m)+'</div><div><h3>'+esc(m.subject||'Untitled message')+'</h3><p class="excerpt">'+esc(m.body||'No message written yet.')+'</p></div><div class="msg-meta"><span><i class="ui-icon" data-icon="clock"></i>'+esc(messageTiming(m))+'</span><span><i class="ui-icon" data-icon="attachment"></i>'+m.attachments.length+' attachment'+(m.attachments.length===1?'':'s')+'</span></div><div class="msg-card-actions"><button class="btn btn-ghost" data-action="preview-message" data-id="'+esc(m.id)+'"><span class="ui-icon" data-icon="eye"></span> Preview</button><button class="btn btn-secondary" data-action="edit-message" data-id="'+esc(m.id)+'"><span class="ui-icon" data-icon="edit"></span>Edit message</button></div></article>').join(''):'<div class="card empty" style="grid-column:1/-1"><h3>'+((filter==='all'&&!searchTerm)?'No messages yet':'No matching messages')+'</h3><p>'+((filter==='all'&&!searchTerm)?'Create your first message when you feel ready.':'Try a different search or filter.')+'</p><button class="btn btn-primary" data-action="'+((filter==='all'&&!searchTerm)?'new-message':'clear-filter')+'">'+((filter==='all'&&!searchTerm)?'Create a message':'Show all messages')+'</button></div>';
+ hydrateIcons($('#message-grid'));
+}
+function renderStatus(){
+ const activePause=state.pauseUntil&&state.pauseUntil>=isoToday();
+ if(state.pauseUntil&&!activePause){state.pauseUntil='';logActivity('Example pause ended','clock')}
+ const stage=activePause?'paused':state.stage;
+ const copy={
+ active:['Check-ins up to date',"You're all set.","Whenever you check in, your messages stay on hold. You're in control."],
+ warning:['Warning stage (demo)','Time to check in.','A warning would be issued. Your messages stay on hold during the grace period.'],
+ eligible:['Grace ended (demo)','Review your release settings.','Eligible messages could be delivered by a connected service. No delivery has taken place.'],
+ paused:['Check-ins paused (demo)','Take your time.','Your example monitoring is paused through '+dateText(state.pauseUntil)+'. No delivery will take place in this demo.']
+ }[stage];
+ $$('[data-hero]').forEach(h=>{h.classList.toggle('warning',stage==='warning'||stage==='eligible');h.classList.toggle('paused',stage==='paused');h.querySelector('[data-status]').textContent=copy[0];h.querySelector('[data-hero-title]').textContent=copy[1];h.querySelector('[data-hero-copy]').textContent=copy[2];h.querySelector('.check-art').textContent=stage==='active'?'✓':stage==='paused'?'Ⅱ':'!'});
+ $$('[data-last-checkin]').forEach(e=>e.textContent=timeText(state.lastCheckin));
+ $$('[data-warning]').forEach(e=>e.textContent=days(state.settings.warning));$$('[data-grace]').forEach(e=>e.textContent=days(state.settings.grace));
+ $('#pause-status').textContent=activePause?'Paused through '+dateText(state.pauseUntil):'No pause scheduled';
+ $('#pause-desc').textContent=activePause?'Pause can be ended at any time.':'Your example monitoring runs as normal.';
+ $('#pause-button').textContent=activePause?'End pause':'Schedule a pause';
+ $('#pause-button').dataset.action=activePause?'resume':'pause';
+}
+function renderPlanForm(){
+ $('#warning-days').value=state.settings.warning;$('#grace-days').value=state.settings.grace;$('#owner-email').value=state.settings.email;
+ const zones=['Europe/London','Europe/Dublin','Europe/Paris','America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Asia/Kolkata','Asia/Tokyo','Australia/Sydney','Pacific/Auckland','UTC'];
+ const all=Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):zones;
+ const ordered=[...new Set([...zones,...all,state.settings.zone])];
+ $('#time-zone').innerHTML=ordered.map(z=>'<option value="'+esc(z)+'">'+esc(z.replaceAll('_',' '))+'</option>').join('');
+ $('#time-zone').value=state.settings.zone;
+}
+function renderAll(){renderStatus();renderDashboard();renderMessages();$('#full-activity').innerHTML=activityHTML(state.activity);hydrateIcons(document);if(currentPage==='settings')renderPlanForm()}
+function openDialog(title,subtitle,html){if(!$('#dialog').open){dialogReturn=document.activeElement}$('#dialog-title').textContent=title;$('#dialog-subtitle').textContent=subtitle||'';$('#dialog-body').innerHTML=html;hydrateIcons($('#dialog'));if(!$('#dialog').open)$('#dialog').showModal();const first=$('[data-autofocus]',$('#dialog-body'));if(first)first.focus()}
+function closeDialog(){if($('#dialog').open)$('#dialog').close()}
+$('#dialog').addEventListener('close',()=>{if(dialogReturn&&document.contains(dialogReturn))dialogReturn.focus();dialogReturn=null;editingAttachments=[]});
+
+
+// Sample contacts only — actual native contact-picker integration is a product requirement,
+// not a permission request or access to this device's address book.
+const exampleContacts=[
+ {id:'c1',name:'Alex Morgan',email:'alex@example.com'},
+ {id:'c2',name:'Sam Taylor',email:'sam@example.com'},
+ {id:'c3',name:'Jamie Ellis',email:'jamie@example.com'},
+ {id:'c4',name:'Charlie Brooks',email:'charlie@example.com'},
+ {id:'c5',name:'Robin Patel',email:'robin@example.com'},
+ {id:'c6',name:'Morgan Lee',email:'morgan@example.com'},
+ {id:'c7',name:'Morgan Lee',email:'morgan.work@example.com',label:'Work'},
+ {id:'c8',name:'Riley Green',email:'riley@example.com'}
+];
+function recipientEmailSet(rows){return new Set(rows.map(r=>String(r.email||'').trim().toLowerCase()).filter(Boolean))}
+function addContactsToRows(rows,contacts){
+ const existing=recipientEmailSet(rows);let added=0;
+ for(const contact of contacts){
+  const email=String(contact.email||'').trim();
+  if(!email||existing.has(email.toLowerCase()))continue;
+  const next={name:String(contact.name||'').trim(),email};
+  const blank=rows.findIndex(r=>!String(r.name||'').trim()&&!String(r.email||'').trim());
+  if(blank>=0)rows[blank]=next;else rows.push(next);
+  existing.add(email.toLowerCase());added++;
+ }
+ return added;
+}
+function mountExampleContactPicker(container,rows,prefix,onAdd){
+ const panel=$('[data-contact-panel]',container),open=$('[data-contact-open]',container);
+ const search=$('[data-contact-search]',panel),list=$('[data-contact-list]',panel),add=$('[data-contact-add]',panel),cancel=$('[data-contact-cancel]',panel);
+ let selected=new Set();
+ function draw(){
+  const query=search.value.trim().toLowerCase(),existing=recipientEmailSet(rows);
+  const contacts=exampleContacts.filter(c=>(c.name+' '+c.email+' '+(c.label||'')).toLowerCase().includes(query));
+  list.innerHTML=contacts.length?contacts.map(c=>{
+   const already=existing.has(c.email.toLowerCase());return '<label class="contact-row '+(already?'already-added':'')+'"><input type="checkbox" data-contact-id="'+esc(c.id)+'" '+(already?'disabled checked':selected.has(c.id)?'checked':'')+'><span class="message-avatar">'+esc(initials(c.name))+'</span><span class="contact-detail"><strong>'+esc(c.name)+(c.label?' · '+esc(c.label):'')+'</strong><span>'+esc(c.email)+'</span></span>'+(already?'<span class="subtle">Added</span>':'')+'</label>'
+  }).join(''):'<p class="contact-empty">No matching contacts.</p>';
+  $$('[data-contact-id]',list).forEach(check=>check.addEventListener('change',()=>{if(check.checked)selected.add(check.dataset.contactId);else selected.delete(check.dataset.contactId);updateButton()}));
+  updateButton();
+ }
+ function updateButton(){add.disabled=selected.size===0;add.textContent=selected.size?'Add '+selected.size+' contact'+(selected.size===1?'':'s'):'Add selected'}
+ function close(focus=true){panel.hidden=true;open.setAttribute('aria-expanded','false');selected.clear();if(focus)open.focus()}
+ open.addEventListener('click',()=>{if(!panel.hidden){close();return}selected.clear();search.value='';panel.hidden=false;open.setAttribute('aria-expanded','true');draw();search.focus()});
+ search.addEventListener('input',draw);
+ cancel.addEventListener('click',()=>close());
+ add.addEventListener('click',()=>{
+  const chosen=exampleContacts.filter(c=>selected.has(c.id));const count=addContactsToRows(rows,chosen);
+  if(count){close(false);onAdd(count)}else{close();toast('No new recipients were added.')}
+ });
+}
+
+function mountRecipientEditor(container,rows,prefix,{acknowledge=false}={}){
+ // The row array belongs to the current in-memory form; none of this is transmitted.
+ if(!rows.length)rows.push({name:'',email:''});
+ let acknowledged=false;
+ function render(){
+  const isGroup=rows.length>1;
+  container.innerHTML='<fieldset class="recipient-editor"><legend>Who should receive this message?</legend><div class="recipient-list">'+rows.map((r,i)=>
+   '<div class="recipient-card"><div class="recipient-card-head"><strong>'+(isGroup?'Recipient '+(i+1):'Individual recipient')+'</strong>'+
+   (rows.length>1?'<button type="button" class="icon-btn" data-recipient-remove="'+i+'" aria-label="Remove recipient '+(i+1)+'"><span class="ui-icon" data-icon="close"></span>Remove</button>':'')+
+   '</div><div class="form-row"><div class="field"><label for="'+prefix+'-name-'+i+'">Name</label><input id="'+prefix+'-name-'+i+'" data-recipient-index="'+i+'" data-recipient-field="name" value="'+esc(r.name)+'" placeholder="e.g. Alex Morgan" maxlength="120"></div>'+
+   '<div class="field"><label for="'+prefix+'-email-'+i+'">Email address</label><input id="'+prefix+'-email-'+i+'" data-recipient-index="'+i+'" data-recipient-field="email" value="'+esc(r.email)+'" placeholder="alex@example.com" type="email" maxlength="254"></div></div></div>'
+  ).join('')+'</div><div class="recipient-actions"><button type="button" class="btn btn-secondary add-recipient" data-recipient-add><span class="ui-icon" data-icon="plus"></span>Add manually</button><button type="button" class="btn btn-primary" data-contact-open aria-expanded="false" aria-controls="'+prefix+'-contact-panel"><span class="ui-icon" data-icon="users"></span>Choose from contacts</button></div>'+
+  '<div class="contact-picker" id="'+prefix+'-contact-panel" data-contact-panel hidden><div><h3>Choose recipients</h3><p class="contact-note">Example contacts only. The completed app will use your device’s contact picker to let you choose the people you want to share with.</p></div><label class="search contact-search"><span class="ui-icon" data-icon="search"></span><input type="search" placeholder="Find a contact" data-contact-search aria-label="Search example contacts"></label><div class="contact-list" data-contact-list></div><div class="contact-picker-footer"><button type="button" class="btn btn-secondary" data-contact-cancel>Cancel</button><button type="button" class="btn btn-primary" data-contact-add disabled>Add selected</button></div></div>'+
+  '<p class="subtle" '+(isGroup?'hidden':'')+'>Add more people to send the same message to them together. Create separate messages for private conversations.</p>'+
+  '<div class="group-warning" '+(isGroup?'':'hidden')+'><strong>Shared group email · '+rows.length+' recipients</strong><p>Everyone will appear in the To field of the same email. They will see each other’s names and email addresses, and may reply to all. For private delivery, create separate messages.</p>'+
+  (acknowledge?'<label><input type="checkbox" id="'+prefix+'-group-confirm" '+(acknowledged?'checked':'')+'> <span>I understand that all of these recipients will see each other’s email address.</span></label>':'')+'</div></fieldset>';
+  hydrateIcons(container);
+  $$('[data-recipient-field]',container).forEach(input=>input.addEventListener('input',()=>{
+   rows[Number(input.dataset.recipientIndex)][input.dataset.recipientField]=input.value;
+   if(acknowledge){acknowledged=false;const cb=$('#'+prefix+'-group-confirm',container);if(cb)cb.checked=false}
+  }));
+  $('[data-recipient-add]',container).addEventListener('click',()=>{
+   rows.push({name:'',email:''});acknowledged=false;render();$('#'+prefix+'-name-'+(rows.length-1),container)?.focus()
+  });
+  $$('[data-recipient-remove]',container).forEach(b=>b.addEventListener('click',()=>{
+   rows.splice(Number(b.dataset.recipientRemove),1);acknowledged=false;render();$('[data-recipient-add]',container)?.focus()
+  }));
+  const cb=$('#'+prefix+'-group-confirm',container);if(cb)cb.addEventListener('change',()=>{acknowledged=cb.checked});
+  mountExampleContactPicker(container,rows,prefix,count=>{acknowledged=false;render();$('[data-contact-open]',container)?.focus();toast(count+' contact'+(count===1?'':'s')+' added to this message.')});
+ }
+ render();
+}
+function validateRecipientRows(rows,prefix,{ready=false,acknowledge=false}={}){
+ const duplicate=duplicateRecipient(rows);
+ if(duplicate>=0){toast('This email address is already in this message.');$('#'+prefix+'-email-'+duplicate)?.focus();return false}
+ if(ready){
+  for(let i=0;i<rows.length;i++){
+   if(!rows[i].name.trim()){toast('Enter a name for every recipient.');$('#'+prefix+'-name-'+i)?.focus();return false}
+   if(!rows[i].email.trim()){toast('Enter an email address for every recipient.');$('#'+prefix+'-email-'+i)?.focus();return false}
+  }
+  if(acknowledge&&rows.length>1&&!$('#'+prefix+'-group-confirm')?.checked){toast('Please confirm that group recipients will see each other’s email addresses.');$('#'+prefix+'-group-confirm')?.focus();return false}
+ }
+ return true;
+}
+
+function showEditor(id){
+ const old=state.messages.find(m=>m.id===id);
+ const m=old||{id:newId(),recipients:[],subject:'',body:'',policy:'default',warning:state.settings.warning,grace:state.settings.grace,attachments:[],status:'draft'};
+ editingAttachments=m.attachments.map(a=>({...a}));
+ const recipientRows=recipientsFor(m).map(r=>({...r}));
+ openDialog(old?'Edit message':'New message','An individual or a group, your choice.',`
+ <form id="message-form" data-id="${esc(m.id)}">
+ <div id="editor-recipients"></div>
+ <div class="field"><label for="message-subject">Subject</label><input id="message-subject" maxlength="160" value="${esc(m.subject)}" placeholder="What is your message about?"></div>
+ <div class="field"><label for="message-body">Your message</label><textarea id="message-body" maxlength="20000" placeholder="Write what you'd like to share…">${esc(m.body)}</textarea></div>
+ <div class="field"><label for="message-policy">Delivery schedule</label><select id="message-policy"><option value="default"${m.policy==='default'?' selected':''}>Use my default release schedule (${days(state.settings.warning)} + ${days(state.settings.grace)})</option><option value="custom"${m.policy==='custom'?' selected':''}>Choose a schedule for this message</option></select><small>Delivery would require the warning and grace stages to complete and all safety conditions to be met.</small></div>
+ <div class="form-row" id="custom-policy" ${m.policy==='custom'?'':'hidden'} style="${m.policy==='custom'?'':'display:none'}"><div class="field"><label for="message-warning">Warning after (days)</label><input id="message-warning" type="number" min="1" max="365" value="${esc(m.warning)}" required></div><div class="field"><label for="message-grace">Grace period (days)</label><input id="message-grace" type="number" min="1" max="365" value="${esc(m.grace)}" required></div></div>
+ <div class="field"><span class="field-label">Attachments</span><div id="attachment-list" class="attachments"></div><label class="btn btn-secondary file-button"><span class="ui-icon" data-icon="attachment"></span>Add example files<input id="file-input" type="file" multiple></label><small>Only filenames and sizes are retained in this open page; no file contents are read or uploaded.</small></div>
+ <div class="inline-alert">Demo only. “Ready” means ready for review in this prototype; it does not activate delivery.</div>
+ <div class="dialog-actions">${old?'<button type="button" class="btn btn-danger" data-action="delete-message" data-id="'+esc(m.id)+'">Delete</button>':''}<button type="submit" class="btn btn-secondary" value="draft">Save draft</button><button type="submit" class="btn btn-primary" value="ready">Mark ready</button></div>
+ </form>`);
+ mountRecipientEditor($('#editor-recipients'),recipientRows,'editor',{acknowledge:true});
+ $('#editor-name-0')?.focus();
+ renderAttachments();
+ $('#message-policy').addEventListener('change',()=>{const show=$('#message-policy').value==='custom';$('#custom-policy').hidden=!show;$('#custom-policy').style.display=show?'grid':'none';$('#message-warning').disabled=!show;$('#message-grace').disabled=!show});
+ $('#message-grace').disabled=m.policy!=='custom';$('#message-warning').disabled=m.policy!=='custom';
+ $('#file-input').addEventListener('change',e=>{const countBefore=editingAttachments.length;for(const file of e.target.files){if(editingAttachments.length>=20)break;editingAttachments.push({id:newId(),name:file.name,size:file.size})}e.target.value='';renderAttachments();if(editingAttachments.length===20&&countBefore===20)toast('This preview allows up to 20 attachment names.')});
+ $('#message-form').addEventListener('submit',e=>{
+ e.preventDefault();const status=e.submitter?.value||'draft';const subject=$('#message-subject').value.trim(),body=$('#message-body').value.trim(),policy=$('#message-policy').value;
+ if(!validateRecipientRows(recipientRows,'editor',{ready:status==='ready',acknowledge:true}))return;
+ if(status==='ready'){for(const [value,selector,tip] of [[subject,'#message-subject','Enter a subject.'],[body,'#message-body','Write your message.']]){if(!value){toast(tip);$(selector).focus();return}}}
+ const updated={id:m.id,recipients:cleanRecipients(recipientRows),subject,body,policy,warning:policy==='custom'?Number($('#message-warning').value):state.settings.warning,grace:policy==='custom'?Number($('#message-grace').value):state.settings.grace,status,attachments:editingAttachments.map(a=>({...a}))};
+ const index=state.messages.findIndex(x=>x.id===m.id);if(index>=0)state.messages[index]=updated;else state.messages.unshift(updated);
+ logActivity(status==='ready'?'Example message marked ready':'Example draft saved','mail');closeDialog();filter='all';searchTerm='';$('#message-search').value='';renderAll();toast(status==='ready'?'Message marked ready for review.':'Draft saved for this session.')
+ });
+}
+function renderAttachments(){const el=$('#attachment-list');if(!el)return;el.innerHTML=editingAttachments.length?editingAttachments.map(a=>'<div class="attachment"><i class="ui-icon" data-icon="attachment"></i><span>'+esc(a.name)+' ('+Math.max(1,Math.round(a.size/1024))+' KB)</span><button type="button" class="icon-btn" data-action="remove-attachment" data-id="'+esc(a.id)+'" aria-label="Remove '+esc(a.name)+'"><span class="ui-icon" data-icon="close"></span></button></div>').join(''):'<span class="subtle">No attachments</span>';hydrateIcons(el)}
+function previewMessage(id){
+ const m=state.messages.find(x=>x.id===id);if(!m)return;
+ openDialog('Message preview','Example only — no email will be sent.',`
+ <div class="preview-mail"><div class="mail-header"><strong>To:</strong><div class="recipient-to-list">${cleanRecipients(recipientsFor(m)).length?cleanRecipients(recipientsFor(m)).map(r=>'<span>'+esc(r.name||'')+(r.email?' &lt;'+esc(r.email)+'&gt;':'')+'</span>').join(''):'<span>No recipient</span>'}</div><span><strong>Subject:</strong> ${esc(m.subject||'Untitled message')}</span></div><div class="mail-body">${esc(m.body||'No message written.')}</div></div>
+ ${recipientCount(m)>1?'<div class="group-warning" style="margin-top:13px"><strong>Shared group email</strong><p>All '+recipientCount(m)+' recipients will be visible to one another in the To field. The same message and attachments are shared with everyone.</p></div>':''}
+ <div class="separator"></div><p class="subtle"><strong>Schedule:</strong> ${esc(messageTiming(m))}</p>
+ <div class="attachments">${m.attachments.map(a=>'<div class="attachment"><i class="ui-icon" data-icon="attachment"></i><span>'+esc(a.name)+'</span></div>').join('')}</div>
+ <div class="dialog-actions"><button class="btn btn-secondary" data-action="close-dialog">Close</button><button class="btn btn-primary" data-action="edit-message" data-id="${esc(m.id)}">Edit message</button></div>`);
+}
+function setup(){openDialog('Connect your personal service','A preview of the onboarding journey.',`
+ <p>StillHere is designed around a service you own. The setup and authorisation process is still being developed.</p>
+ <div class="setup-steps">
+ <div class="action-item"><span class="step-circle">1</span><div><h3>Choose your Google account</h3><p>Connect the account that will own your StillHere workspace.</p></div></div>
+ <div class="action-item"><span class="step-circle">2</span><div><h3>Set up your personal workspace</h3><p>Configure the personal backend, message storage and required permissions.</p></div></div>
+ <div class="action-item"><span class="step-circle">3</span><div><h3>Pair a device</h3><p>Choose a regular-use device and verify check-in communication.</p></div></div>
+ <div class="action-item"><span class="step-circle">4</span><div><h3>Run a safety test</h3><p>Verify the check-in, warning and test delivery before activating message release.</p></div></div></div>
+ <div class="inline-alert">Connection is not available yet. No sign-in, permissions, deployment or actual service setup occurs in this file.</div><div class="dialog-actions"><button class="btn btn-primary" data-action="close-dialog">Done</button></div>`)}
+function pauseDialog(){openDialog('Schedule a pause','Pause example monitoring through a date you choose.',`<form id="pause-form"><div class="field"><label for="pause-date">Pause through</label><input id="pause-date" type="date" min="${isoToday()}" required data-autofocus><small>Select the last calendar day of the pause. In a completed service, safe resumption must be verified.</small></div><div class="dialog-actions"><button type="button" class="btn btn-secondary" data-action="close-dialog">Cancel</button><button type="submit" class="btn btn-primary">Pause monitoring</button></div></form>`);
+ $('#pause-form').addEventListener('submit',e=>{e.preventDefault();state.pauseUntil=$('#pause-date').value;state.stage='active';logActivity('Example monitoring paused','pause');closeDialog();renderAll();toast('Example monitoring paused.')})}
+function confirmDialog(title,copy,action,label,id){openDialog(title,'No real service is affected.',`<p class="confirm-copy">${esc(copy)}</p><div class="dialog-actions"><button class="btn btn-secondary" data-action="close-dialog">Cancel</button><button class="btn btn-danger" data-action="${esc(action)}" ${id?'data-id="'+esc(id)+'"':''}>${esc(label)}</button></div>`)}
+function checkin(){state.lastCheckin=now();state.stage='active';logActivity('Example check-in recorded');renderAll();toast(state.pauseUntil?'Check-in recorded; your example pause remains in place.':'Check-in recorded in the demo.')}
+function simulate(stage){
+ if(state.pauseUntil){toast('End the pause before simulating an inactivity stage.');return}
+ if(stage==='eligible'&&state.stage!=='warning'){toast('Simulate the warning stage first.');return}
+ state.stage=stage;
+ logActivity(stage==='warning'?'Example warning issued — no email sent':'Grace period ended in demo — no delivery','clock');renderAll();toast(stage==='warning'?'Warning stage simulated.':'Grace period end simulated. No messages sent.')
+}
+$('#plan-form').addEventListener('submit',e=>{e.preventDefault();state.settings={warning:Number($('#warning-days').value),grace:Number($('#grace-days').value),zone:$('#time-zone').value,email:$('#owner-email').value.trim()};logActivity('Example release schedule updated','calendar');renderAll();toast('Preferences saved for this session.')});
+$('#message-search').addEventListener('input',e=>{searchTerm=e.target.value;renderMessages()});
+document.addEventListener('click',e=>{
+ const button=e.target.closest('button[data-action],button[data-page],button[data-filter]');if(!button)return;
+ if(button.dataset.page){navigate(button.dataset.page);return}
+ if(button.dataset.filter){filter=button.dataset.filter;renderMessages();return}
+ const id=button.dataset.id;
+ switch(button.dataset.action){
+ case 'setup':setup();break;
+ case 'restart-wizard':confirmDialog('Open the setup guide?','You can explore the guide again. Finishing it will start a new demo workspace, replacing the current example changes.','confirm-wizard','Open guide');break;
+ case 'confirm-wizard':closeDialog();startWizard();break;
+ case 'checkin':checkin();break;
+ case 'new-message':showEditor();break;
+ case 'edit-message':showEditor(id);break;
+ case 'preview-message':previewMessage(id);break;
+ case 'close-dialog':closeDialog();break;
+ case 'ready-messages':filter='ready';searchTerm='';$('#message-search').value='';navigate('messages');break;
+ case 'clear-filter':filter='all';searchTerm='';$('#message-search').value='';renderMessages();break;
+ case 'remove-attachment':editingAttachments=editingAttachments.filter(a=>a.id!==id);renderAttachments();break;
+ case 'delete-message':confirmDialog('Delete message?','This example message and its attachment names will be removed from the current page.','confirm-delete','Delete message',id);break;
+ case 'confirm-delete':state.messages=state.messages.filter(m=>m.id!==id);logActivity('Example message removed','trash');closeDialog();renderAll();toast('Message removed.');break;
+ case 'pause':pauseDialog();break;
+ case 'resume':state.pauseUntil='';state.stage='active';state.lastCheckin=now();logActivity('Example pause ended and check-in reset','pause');renderAll();toast('Example monitoring resumed.');break;
+ case 'simulate-warning':simulate('warning');break;
+ case 'simulate-grace':simulate('eligible');break;
+ case 'reset':confirmDialog('Reset the preview?','Your example edits, messages, attachments and activity will be replaced with the original demo data.','confirm-reset','Reset preview');break;
+ case 'confirm-reset':state=seededState();filter='all';searchTerm='';$('#message-search').value='';closeDialog();renderAll();toast('Preview reset.');break;
+ case 'privacy':openDialog('Privacy in this preview','A standalone, local interface.',`<p>No external scripts or network requests are used. This file stores no account credentials and sends nothing. Message text and selected attachment names are held in memory only; file contents are not read.</p><p>In the eventual product, protecting stored information and verifying safe, authorised delivery are core requirements. This preview does not establish that protection and should not be used with confidential or real personal information.</p><div class="dialog-actions"><button class="btn btn-primary" data-action="close-dialog">Done</button></div>`);break;
+ }
+});
+window.addEventListener('hashchange',()=>navigate(location.hash.slice(1),{hash:false}));
+
+// First-run guide. These values remain local to the current browser page.
+const wizardSteps=['Welcome','Your check-ins','Your warning & grace','Your first message','Personal service','Review your release settings'];
+let wizardStep=0,wizardData={},wizardOpen=false,wizardReturnToWorkspace=false;
+function startWizard(){
+ wizardStep=0;wizardReturnToWorkspace=document.body.classList.contains('onboarding')?wizardReturnToWorkspace:!firstRun;
+ wizardData={warning:7,grace:3,zone:'Europe/London',email:'you@example.com',recipients:[{name:'',email:''}],subject:'',body:'',messageIncluded:false};
+ wizardOpen=true;document.body.classList.add('onboarding');renderWizard();window.scrollTo(0,0);
+}
+function wizardEscape(v){return esc(v)}
+function wizardHeading(title,copy){return '<h1 class="wizard-title" id="wizard-heading" tabindex="-1">'+esc(title)+'</h1><p class="wizard-intro">'+esc(copy)+'</p>'}
+function wizardCallout(name,title,copy){return '<div class="wizard-callout"><span class="ui-icon" data-icon="'+esc(name)+'"></span><div><strong>'+esc(title)+'</strong><p>'+esc(copy)+'</p></div></div>'}
+function wizardValue(name,title,copy){return '<div class="wizard-value"><span class="stat-icon"><span class="ui-icon" data-icon="'+esc(name)+'"></span></span><div><h3>'+esc(title)+'</h3><p>'+esc(copy)+'</p></div></div>'}
+function wizardChoose(field,values){return '<div class="wizard-choice-row">'+values.map(n=>'<button type="button" class="wizard-choice '+(Number(wizardData[field])===n?'selected':'')+'" data-wizard-choice="'+field+'" data-value="'+n+'" aria-pressed="'+(Number(wizardData[field])===n)+'">'+days(n)+'</button>').join('')+'</div>'}
+function wizardNumber(field,label,help,values){return '<div class="wizard-field-box"><label class="field-label" for="wiz-'+field+'">'+esc(label)+'</label>'+wizardChoose(field,values)+'<div class="field"><input id="wiz-'+field+'" data-wizard-field="'+field+'" type="number" min="1" max="365" required value="'+esc(wizardData[field])+'" aria-describedby="wiz-'+field+'-hint"><small id="wiz-'+field+'-hint">'+esc(help)+'</small></div></div>'}
+function wizardZoneOptions(){
+ const fav=['Europe/London','Europe/Dublin','Europe/Paris','America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Asia/Kolkata','Asia/Tokyo','Australia/Sydney','Pacific/Auckland','UTC'];
+ const all=Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):fav;
+ return [...new Set([...fav,...all,wizardData.zone])].map(z=>'<option value="'+esc(z)+'"'+(z===wizardData.zone?' selected':'')+'>'+esc(z.replaceAll('_',' '))+'</option>').join('')
+}
+function renderWizard(){
+ const content=$('#wizard-content'),footer=$('#wizard-footer');
+ $('#wizard-steps').innerHTML=wizardSteps.map((title,i)=>'<li class="'+(i===wizardStep?'current':i<wizardStep?'done':'')+'" '+(i===wizardStep?'aria-current="step"':'')+'><span class="wizard-step-icon">'+(i<wizardStep?'✓':i+1)+'</span><span>'+esc(title)+'</span></li>').join('');
+ $('#wizard-progress-label').textContent='Step '+(wizardStep+1)+' of '+wizardSteps.length;
+ $('#wizard-progress-fill').style.width=((wizardStep+1)/wizardSteps.length*100)+'%';
+ const d=wizardData;
+ const forms=[
+ () => wizardHeading('A little peace of mind.','StillHere helps you prepare messages and information for a time when you may be unable to check in. You choose who receives them and under what conditions.')+
+ '<div class="wizard-visual" aria-hidden="true"><span class="wizard-orbit o3"></span><span class="wizard-orbit o2"></span><span class="wizard-orbit"></span><span class="logo"><i class="logo-dot"></i></span></div>'+
+ '<div class="wizard-values">'+wizardValue('pulse','Keep checking in','A check-in reassures the service that your messages should stay on hold.')+wizardValue('clock','Give yourself time','If check-ins stop, a warning and a grace period come first.')+wizardValue('mail','Share only what you choose','Prepare messages for individuals or groups of people you select.')+'</div>',
+ () => wizardHeading('Let’s set your check-in timing.','Think about how long you might normally go without using a device or checking in. Choose a period that fits your life.')+
+ wizardCallout('phone','A device you use regularly','The completed app is intended to recognise meaningful device use, with a manual “I’m here” check-in when you need it. The device feature is not connected in this preview.')+
+ '<form class="wizard-form" id="wizard-form">'+wizardNumber('warning','Warn me after','Choose calendar days without a valid check-in. You can change this at any time.',[3,7,14,30])+
+ '<div class="field"><label for="wiz-zone">Your time zone</label><select id="wiz-zone" data-wizard-field="zone">'+wizardZoneOptions()+'</select><small>Your release schedule uses calendar days in this time zone.</small></div></form>',
+ () => wizardHeading('Give yourself time to respond.','Missing a check-in can happen for all sorts of reasons. StillHere will warn you before any eligible message can be delivered.')+
+ '<form class="wizard-form" id="wizard-form">'+wizardNumber('grace','Allow this much extra time after a warning','Your grace period starts when the warning is actually issued. A valid check-in would cancel a pending release.',[2,3,7,14])+
+ '<div class="field"><label for="wiz-email">Where should your warning go?</label><input id="wiz-email" data-wizard-field="email" type="email" value="'+esc(d.email)+'" placeholder="you@example.com" required maxlength="254"><small>Use an example email address in this preview. No warning is sent.</small></div></form>'+
+ '<div class="wizard-summary" aria-label="Example check-in sequence"><div class="wizard-summary-row"><span>After '+esc(days(d.warning))+' without a check-in</span><strong>Warning</strong></div><div class="wizard-summary-row"><span id="wiz-grace-summary">Then '+esc(days(d.grace))+' to respond</span><strong>Messages on hold</strong></div><div class="wizard-summary-row"><span>After the grace period</span><strong>Eligible messages may be delivered</strong></div></div>'+
+ wizardCallout('info','An extra chance to respond','This does not prove why a check-in was missed. Your release settings, warning, grace period and other safeguards determine what may happen next.'),
+ () => wizardHeading('Prepare your first message.','You can start with a few words or leave this until later. StillHere lets you write a private message to one person, or share the same message with a group. You can create as many separate messages as you need.')+
+ '<form class="wizard-form" id="wizard-form"><div id="wizard-recipients"></div><div class="field"><label for="wiz-subject">Subject</label><input id="wiz-subject" data-wizard-field="subject" value="'+esc(d.subject)+'" placeholder="Something I want to share" maxlength="160"></div><div class="field"><label for="wiz-body">Message</label><textarea id="wiz-body" data-wizard-field="body" placeholder="Write an example of what you\'d like to share…" maxlength="20000">'+esc(d.body)+'</textarea><small>Use example information only. You can add attachments and choose a different schedule afterwards.</small></div></form>'+
+ wizardCallout('edit','No pressure to finish today','This will be saved as a draft in the demo. It will not be marked ready or sent.'),
+ () => wizardHeading('Set up your personal service.','StillHere is designed to work independently of your phone, using a personal service that belongs to you.')+
+ '<div class="wizard-values">'+wizardValue('cloud','Use your own Google account','Your account will own the StillHere workspace.')+wizardValue('lock','Review the permissions','The completed app will explain the access needed and guide you through authorisation.')+wizardValue('check-circle','Make sure everything works','Before activation, you should be able to run safe check-in and warning tests to verify your setup.')+'</div>'+
+ wizardCallout('info','Connection is not available yet','The real account connection, device pairing and delivery checks are still being developed. You can review your release settings and explore the rest of the interface without connecting an account.'),
+ () => wizardHeading('Here are your release settings.','Take a moment to review the choices you have made. You can always change these later.')+
+ '<div class="wizard-summary"><div class="wizard-summary-row"><span>Warning after</span><strong>'+esc(days(d.warning))+'</strong></div><div class="wizard-summary-row"><span>Grace period after warning</span><strong>'+esc(days(d.grace))+'</strong></div><div class="wizard-summary-row"><span>Warning email (example)</span><strong>'+esc(d.email)+'</strong></div><div class="wizard-summary-row"><span>Time zone</span><strong>'+esc(d.zone.replaceAll('_',' '))+'</strong></div><div class="wizard-summary-row"><span>First message</span><strong>'+esc(d.messageIncluded?(d.subject||'Untitled draft')+(cleanRecipients(d.recipients).length>1?' · group of '+cleanRecipients(d.recipients).length:''):'Not created yet')+'</strong></div><div class="wizard-summary-row"><span>Personal service</span><strong style="color:#a5692c">Not connected</strong></div></div>'+
+ wizardCallout('lock','Message release is not active','This is a demo workspace, not a working monitoring service. Nothing will be sent. When the backend is complete, a verified connection and safety test will be required before activation.')
+ ];
+ content.innerHTML=forms[wizardStep]();
+ let nextLabel=['Let’s get started','Continue','Continue','Save draft & continue','Continue in preview','Open my workspace'][wizardStep];
+ let left=wizardStep===0?'':'<button class="btn btn-ghost" data-wizard-action="back">← Back</button>';
+ let extras='';
+ if(wizardStep===0)extras='<button class="btn btn-secondary" data-wizard-action="explore">'+(wizardReturnToWorkspace?'Return to workspace':'Explore demo')+'</button>';
+ if(wizardStep===3)extras='<button class="btn btn-secondary" data-wizard-action="skip-message">Skip for now</button>';
+ footer.innerHTML=left+'<div class="wizard-actions">'+extras+'<button class="btn btn-primary" data-wizard-action="next">'+esc(nextLabel)+' <span aria-hidden="true">→</span></button></div>';
+ hydrateIcons($('#onboarding'));
+ if(wizardStep===3&&$('#wizard-recipients'))mountRecipientEditor($('#wizard-recipients'),wizardData.recipients,'wiz-recipient');
+ $$('#wizard-content [data-wizard-field]').forEach(input=>input.addEventListener('input',()=>{
+   const name=input.dataset.wizardField;wizardData[name]=input.type==='number'?input.value:input.value;
+   if(input.type==='number')$$('[data-wizard-choice="'+name+'"]').forEach(b=>{const selected=Number(input.value)===Number(b.dataset.value);b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',String(selected))});
+   if(name==='grace'&&$('#wiz-grace-summary'))$('#wiz-grace-summary').textContent=input.value&&Number(input.value)>0?'Then '+days(Number(input.value))+' to respond':'Then your chosen grace period';
+ }));
+ const f=$('#wizard-form');if(f)f.addEventListener('submit',e=>{e.preventDefault();wizardNext()});
+}
+function closeWizard(){
+ wizardOpen=false;firstRun=false;document.body.classList.remove('onboarding');navigate('overview');renderAll();
+}
+function wizardNext(){
+ const form=$('#wizard-form');if(form&&!form.reportValidity())return;
+ if(wizardStep===1)wizardData.warning=Number(wizardData.warning);
+ if(wizardStep===2){wizardData.grace=Number(wizardData.grace);wizardData.email=wizardData.email.trim()}
+ if(wizardStep===3){if(!validateRecipientRows(wizardData.recipients,'wiz-recipient'))return;wizardData.messageIncluded=cleanRecipients(wizardData.recipients).length>0||!![wizardData.subject,wizardData.body].some(v=>v.trim())}
+ if(wizardStep===wizardSteps.length-1){finishWizard();return}
+ wizardStep++;renderWizard();window.scrollTo(0,0);$('#wizard-heading').focus({preventScroll:true});
+}
+function finishWizard(){
+ const d=wizardData;
+ state=seededState();state.messages=[];state.activity=[];state.settings={warning:Number(d.warning),grace:Number(d.grace),zone:d.zone,email:d.email.trim()};
+ if(d.messageIncluded)state.messages.push({id:newId(),recipients:cleanRecipients(d.recipients),subject:d.subject.trim(),body:d.body.trim(),status:'draft',policy:'default',warning:Number(d.warning),grace:Number(d.grace),attachments:[]});
+ logActivity('Example release schedule created','calendar');if(d.messageIncluded)logActivity('Example first draft created','mail');logActivity('Example setup guide completed','check-circle');
+ state.lastCheckin=now();logActivity('Example check-in recorded','check-circle');
+ filter='all';searchTerm='';$('#message-search').value='';closeWizard();toast('Your demo workspace is ready to explore.');
+}
+$('#onboarding').addEventListener('click',e=>{
+ const choice=e.target.closest('[data-wizard-choice]');
+ if(choice){const field=choice.dataset.wizardChoice;wizardData[field]=Number(choice.dataset.value);const input=$('#wiz-'+field);input.value=wizardData[field];input.dispatchEvent(new Event('input',{bubbles:true}));return}
+ const b=e.target.closest('[data-wizard-action]');if(!b)return;
+ switch(b.dataset.wizardAction){
+ case 'explore':closeWizard();break;
+ case 'back':wizardStep=Math.max(0,wizardStep-1);renderWizard();window.scrollTo(0,0);$('#wizard-heading').focus({preventScroll:true});break;
+ case 'skip-message':wizardData.messageIncluded=false;wizardStep++;renderWizard();window.scrollTo(0,0);$('#wizard-heading').focus({preventScroll:true});break;
+ case 'next':wizardNext();break;
+ }
+});
+let firstRun=true;
+
+hydrateIcons();renderAll();navigate(location.hash.slice(1)||'overview',{scroll:false});startWizard();
+</script>
+</body>
+</html>

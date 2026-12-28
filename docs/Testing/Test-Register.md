@@ -1,6 +1,6 @@
 # StillHere — Backend validation register
 
-Updated: 27 December 2026
+Updated: 28 December 2026
 
 | ID | Experiment | Status |
 |---|---|---|
@@ -18,7 +18,7 @@ Updated: 27 December 2026
 | SH-011 | Attachment upload, retrieval and deletion | Not started |
 | SH-012 | Email delivery with attachments | Not started |
 | SH-013 | Message create/read/update/delete | Not started |
-| SH-014 | Multiple recipients and independent release policies | Not started |
+| SH-014 | Individual and shared group recipients; independent release policies | Not started (backend; UI mock-up available) |
 | SH-015 | Recurring daily monitoring and calendar boundaries | Not started |
 | SH-016 | Durable duplicate-delivery prevention | Not started |
 | SH-017 | Failure recovery, retries and backend health | Not started |
@@ -31,6 +31,12 @@ Updated: 27 December 2026
 | SH-024 | Provisioning upgrades, recovery and uninstallation | Not started |
 
 The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. Resume SH-010; retain isolated SH-009 test backend until cleanup testing (SH-024).
+
+## UI checkpoint — requirements for later validation
+
+The [UI prototype v7](../../prototypes/ui/StillHere-v7.html) and [UI design record](../UI-Prototype.md) demonstrate the intended experience; they do not change any backend experiment's result. The prototype's 36 local model/setup-flow assertions are not production backend evidence.
+
+Extend SH-014 acceptance criteria to verify: single-recipient delivery; a shared group delivered as one email with every selected recipient visible in To (not BCC); explicit group address-visibility confirmation; per-message recipient list, content, attachments, warning/grace policy and delivery state; the same recipient in several independent messages; case-insensitive duplicate rejection within one message; safe handling of invalid addresses, partial failures, quotas and retries without unintended duplicate releases. Only test with consenting example recipients after the relevant safety prerequisites are met. Native device contact-picker access and selected-address handling require separate Android integration validation; no bulk address-book import.
 
 ## Constraints
 Zero developer-funded infrastructure; user-owned backend; test messages only to consenting test recipients; no real legacy messages during prototyping.

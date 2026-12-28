@@ -1,13 +1,24 @@
 # StillHere — Project handover
 
-**Updated:** 27 December 2026 (Europe/London)  
+**Updated:** 28 December 2026 (Europe/London)  
 **Repository:** https://github.com/Coolkama/StillHere (public, main branch)  
-**Status:** Core user-owned backend provisioning feasibility demonstrated; SH-001–008 basic tests and SH-009B–E3/F1 passed. Remaining cleanup and production constraints open. No production app yet.  
+**Status:** Core user-owned backend provisioning feasibility demonstrated; SH-001–008 basic tests and SH-009B–E3/F1 passed. Responsive standalone UI v7 and working branding approved for development reference; neither is a production app. Remaining backend safeguards, storage, group delivery and native contact access are open.  
 **Next:** SH-010 — private Google Drive storage and ownership.
 
-## Latest checkpoint — after SH-009 core provisioning experiments (27 December 2026)
+## UI and product-design checkpoint — 28 December 2026
 
-**Resume here.** The sections below preserve the earlier SH-001–008 handover and original SH-009 plan; their pre-SH-009 status statements are historical. Current evidence: [SH-009 record](docs/Testing/SH-009-Provisioning-OAuth.md), [test register](docs/Testing/Test-Register.md), and [working C# experiment](experiments/SH-009/StillHere.ProvisioningTest/README.md).
+The UI work was completed on mobile while the desktop was unavailable. The backend resume point is unchanged: **SH-010**. Refer to [UI prototype and product requirements](docs/UI-Prototype.md) and the [single-file HTML v7](prototypes/ui/StillHere-v7.html) for the current approved direction.
+
+- Professional, caring, discreet design; mobile and desktop responsive. Avoid framing the user's reason for using StillHere: the product is a general personal check-in and conditional message-release service. The first-run wizard explains each step in plain British English before showing the dashboard. Never make technical provisioning the centre of the experience.
+- Retain **check-in** and the **I'm here** manual button. Avoid “plan” in customer-facing copy because it sounds like a subscription; use release schedule, release settings, or release process as appropriate. Tagline: **Your choices, your peace of mind.** The warning commitment is “StillHere will warn you before any eligible message can be delivered.” Backend must enforce successful warning issuance and elapsed grace before release, not imply that missed activity alone is enough.
+- Selected logo concept D, **Connection**: two interconnecting figures in forest green, sage and muted gold. [Horizontal wordmark](prototypes/ui/assets/StillHere-Logo.png) and [app icon](prototypes/ui/assets/StillHere-App-Icon.png) are stored with the UI. Final adaptive-icon packaging and trademark clearance have not been done.
+- A message may target one person or a group. Group delivery is one shared email with every selected recipient in the visible To field; all recipients see one another's addresses and may reply to all. A person can belong to multiple different group and individual messages. Separate messages, content, attachments and release schedules remain independent. Explicitly confirm address visibility before marking a group ready. No hidden/BCC group delivery implied.
+- Add recipients manually or via the intended native device contact picker; select one or more contacts and choose the correct email where necessary. Only selected name/address pairs should be retained, not the full contact list. The HTML uses fictional contacts and does not access the device address book. Prevent duplicate addresses within one message, not across separately configured messages.
+- Prototype v7 is local and in-memory, with example check-in simulations, draft/ready state, message preview, pause/resume, schedule settings, and example attachment filenames. Guided setup and personal-service screens are simulations; no credential entry, OAuth, pairing, monitoring, storage, emails or file upload take place. Closing/reloading loses changes. 36 model/setup-flow assertions passed; browser-based automated visual and interaction testing was unavailable. User reviewed earlier iterations on the phone and approved the logo/wording/design direction; do not equate that with production verification.
+
+## Backend checkpoint — after SH-009 core provisioning experiments (27 December 2026)
+
+**Resume backend development here.** The sections below preserve the earlier SH-001–008 handover and original SH-009 experiment plan; their pre-SH-009 status statements are historical. Current evidence: [SH-009 record](docs/Testing/SH-009-Provisioning-OAuth.md), [test register](docs/Testing/Test-Register.md), and [working C# experiment](experiments/SH-009/StillHere.ProvisioningTest/README.md).
 
 ### Completed tonight
 
@@ -33,14 +44,14 @@
 
 ## 1. Purpose and user requirements
 
-StillHere is a digital legacy and continuity application. A user chooses a personal device they regularly use, defines inactivity and grace periods, and prepares individual emails and attachments for selected recipients. If qualifying proof of life ceases, the backend warns the owner, allows time for confirmation, and ultimately releases eligible messages. Missing confirmation is not proof of death. This is not a legally verified will or a substitute for one.
+StillHere is a discreet personal check-in and conditional message-release application. A user chooses a personal device they regularly use, defines inactivity and grace periods, and prepares messages and attachments for selected individuals or groups. If qualifying check-ins cease, the backend warns the owner, allows time for confirmation, and ultimately releases eligible messages only if safety conditions are satisfied. A missed check-in does not establish why someone is unavailable. StillHere is not a legally verified will or a substitute for one.
 
 - Trevor is a C#/.NET developer; use British English. Android is the primary target, with Windows optional. Prefer native .NET for Android and a shared .NET core; UI/framework decisions remain open.
 - Absolute developer infrastructure budget: £0. No central StillHere server, paid email service or developer-funded cloud storage.
 - Each user owns their Google Apps Script backend, storage and email account. The app should keep operating independently of the developer and the owner's device.
 - Heartbeats are event-driven and may arrive at any time. Aim for automatic reporting based on meaningful device use, supplemented with explicit identity confirmation as necessary. Do not treat background network traffic, movement or mere device availability as definitive proof of life.
 - The server checks **once daily**, not every 15 minutes. Model inactivity in calendar days using the user's configured time zone; retain full UTC timestamps for auditing. Exact completed-day semantics must be decided before production.
-- Individual recipients, independently configurable messages, attachments and release conditions. No automatic phone unlocking in MVP. A protected digital inheritance vault may be considered later.
+- Individual or shared group messages, independently configurable attachments and release conditions. Each group message has a visible To list and explicit address-visibility confirmation. The same recipient may appear in other independent messages. Manual and contact-picker recipient entry; no bulk contact import. No automatic phone unlocking in MVP. A protected information vault may be considered later.
 - Minimise false releases; use warnings, grace periods, optional pause/holiday mode, test mode, and eventually trusted-contact safeguards. A new valid proof of life before release should cancel pending release.
 - Build a reusable C# personal-cloud integration layer rather than coupling all Google functionality tightly to StillHere. User-owned backend provisioning may benefit other apps.
 
@@ -115,7 +126,7 @@ Proposed logical API operations:
 - attachments.upload / attachments.download / attachments.delete
 - monitoring.pause / monitoring.resume / monitoring.status
 
-Proposed Drive structure: StillHere/messages/<message-id>/message.json and attachments/, plus logs/. Use private folders and explicit IDs/ownership, bounded uploads, validated filenames and attachment references. User-configurable recipient list, subject, body, attachments and per-message release policy. Google's precise scopes, quotas and attachment limits must be verified before implementation. Avoid broad Drive access if a narrower feasible approach exists.
+Proposed Drive structure: StillHere/messages/<message-id>/message.json and attachments/, plus logs/. Use private folders and explicit IDs/ownership, bounded uploads, validated filenames and attachment references. User-configurable recipient list (one or more explicit To recipients, with group visibility confirmed), subject, body, attachments and per-message release policy. Treat each individual or group message as one independent delivery unit; validate and deduplicate the recipient list and keep verification, delivery, and retry state distinct per message. Google's precise scopes, quotas and attachment limits must be verified before implementation. Avoid broad Drive access if a narrower feasible approach exists.
 
 Confidentiality: encryption in transit and at rest; evaluate application-level encryption and key release. An unattended sender must have access to content/decryption keys or use recipient-held keys. Do not claim zero knowledge without a validated design. Avoid plaintext credentials in email. Provide test-only recipients, confirmation, pause, reset and safe failure handling; no real legacy messages until safeguards are proven.
 
@@ -153,5 +164,5 @@ Do not introduce real content until the exposed test credential is rotated and a
 - Use the repository as the authoritative development record and refresh this handover when milestones change. The separately downloadable copy can be added to the ChatGPT StillHere project's files to give new sessions context; later sessions should check the repository for newer results.
 - No production deployment has been made. The current prototype code is in the user's editor and local console project. Capture a sanitised export of the actual Code.gs, manifest and C# project before refactoring; compare against test records. The repository test notes identify the tested logic but do not constitute an exact source snapshot.
 
-**Historical resume point (superseded by latest checkpoint above):** SH-008 confirmed and recorded. SH-009 then demonstrated core automated provisioning, runtime consent, unattended delivery and key pairing; resume SH-010. 
+**Historical resume point (superseded by backend checkpoint above):** SH-008 confirmed and recorded. SH-009 then demonstrated core automated provisioning, runtime consent, unattended delivery and key pairing; resume SH-010. 
 
