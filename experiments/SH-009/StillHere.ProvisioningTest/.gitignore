@@ -26,3 +26,6 @@ sh011-attachment.json
 sh011b-device-deploy-attempt.json
 sh011b-device.json
 sh011b-device-test-attempt.json
+
+sh011b-diagnostic-deploy-attempt.json
+sh011b-device-diagnostic.json
