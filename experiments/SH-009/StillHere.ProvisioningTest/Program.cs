@@ -25,8 +25,14 @@ var statePath = Path.Combine(stateDirectory, "sh009-state.json");
 
 try
 {
+    // Static test source only: useful for offline verification, never reads local secrets or contacts Google.
+    if (args.Length == 1 && args[0].Equals("dump-device-test-source", StringComparison.OrdinalIgnoreCase))
+    { Console.Write(DeviceAttachmentAssets.Source); return 0; }
     if (args.Length == 1 && args[0].Equals("ping", StringComparison.OrdinalIgnoreCase))
         return await PingSavedDevice(stateDirectory);
+    if (args.Length == 1 && (args[0].Equals("attachment-device-test", StringComparison.OrdinalIgnoreCase) || args[0].Equals("attachment-device-status", StringComparison.OrdinalIgnoreCase)))
+        return await DeviceAttachmentClient.Run(stateDirectory, args[0].Equals("attachment-device-status", StringComparison.OrdinalIgnoreCase));
+    bool deviceAttachment = args.Length > 0 && args[0].Equals("attachment-device-deploy", StringComparison.OrdinalIgnoreCase);
     bool deploy = args.Length > 0 && args[0].Equals("deploy", StringComparison.OrdinalIgnoreCase);
     bool upgrade = args.Length > 0 && args[0].Equals("upgrade", StringComparison.OrdinalIgnoreCase);
     bool runtime = args.Length > 0 && args[0].Equals("runtime", StringComparison.OrdinalIgnoreCase);
@@ -34,8 +40,9 @@ try
     bool attachment = args.Length > 0 && args[0].Equals("attachment", StringComparison.OrdinalIgnoreCase);
     bool storage = args.Length > 0 && args[0].Equals("storage", StringComparison.OrdinalIgnoreCase);
     bool pair = args.Length > 0 && args[0].Equals("pair", StringComparison.OrdinalIgnoreCase);
-    var credentialArgs = deploy || upgrade || runtime || timer || pair || storage || attachment ? args.Skip(1).ToArray() : args;
-    Console.WriteLine(attachment ? "StillHere - SH-011A: private attachment round-trip" :
+    var credentialArgs = deploy || upgrade || runtime || timer || pair || storage || attachment || deviceAttachment ? args.Skip(1).ToArray() : args;
+    Console.WriteLine(deviceAttachment ? "StillHere - SH-011B: deploy bounded authenticated device attachment test" :
+        attachment ? "StillHere - SH-011A: private attachment round-trip" :
         storage ? "StillHere - SH-010: private Drive storage" :
         pair ? "StillHere — SH-009E3: private pairing and authenticated ping" :
         timer ? "StillHere — SH-009E2: owner-only one-off timer test" :
@@ -43,12 +50,12 @@ try
         upgrade ? "StillHere — SH-009D: upgrade the existing deployment" :
         deploy ? "StillHere — SH-009C: deploy harmless health endpoint"
         : "StillHere — SH-009B: create an isolated backend");
-    if (!deploy && !upgrade && !runtime && !timer && !pair && !storage && !attachment && File.Exists(statePath))
+    if (!deploy && !upgrade && !runtime && !timer && !pair && !storage && !attachment && !deviceAttachment && File.Exists(statePath))
     {
         Console.WriteLine("A test project is recorded locally. Run with the deploy argument for SH-009C.");
         return 1;
     }
-    if ((deploy || upgrade || runtime || timer || pair || storage || attachment) && !File.Exists(statePath))
+    if ((deploy || upgrade || runtime || timer || pair || storage || attachment || deviceAttachment) && !File.Exists(statePath))
         throw new TestFailure("No locally recorded SH-009B project. Run the create test first.");
     if (deploy && File.Exists(Path.Combine(stateDirectory, "sh009-deploy-attempt.json")))
         throw new TestFailure("A deployment attempt has already been recorded. Inspect it before retrying.");
@@ -95,6 +102,10 @@ try
     }
     if (attachment && File.Exists(Path.Combine(stateDirectory, "sh011-attachment-attempt.json")))
         throw new TestFailure("An attachment deployment attempt already exists. Inspect before retrying.");
+    if (deviceAttachment && !File.Exists(Path.Combine(stateDirectory, "sh011-attachment.json")))
+        throw new TestFailure("Complete SH-011A first.");
+    if (deviceAttachment && File.Exists(Path.Combine(stateDirectory, "sh011b-device-deploy-attempt.json")))
+        throw new TestFailure("A device attachment deployment attempt already exists. Use attachment-device-status if deployment succeeded; otherwise inspect before retrying.");
     if (credentialArgs.Length == 0)
         Console.Write("Enter the local path to your downloaded OAuth credentials JSON: ");
     var credentialsPath = (credentialArgs.Length == 0 ? Console.ReadLine() : credentialArgs[0])?.Trim().Trim('"');
@@ -206,6 +217,9 @@ try
             [token, clientId, clientSecret, authCode, verifier, state]);
     if (timer)
         return await PrepareOwnerTimer(http, token, statePath, stateDirectory,
+            [token, clientId, clientSecret, authCode, verifier, state]);
+    if (deviceAttachment)
+        return await DeployDeviceAttachments(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state]);
     if (attachment)
         return await PreparePrivateStorage(http, token, statePath, stateDirectory,
@@ -961,6 +975,88 @@ static async Task<int> PreparePrivateStorage(HttpClient http, string token, stri
     }
     else Console.WriteLine("Opening private storage page. Review Google consent for per-file Drive access if requested. Click Create test storage only after READY. Report the status JSON, not the page URL or account details.");
     Process.Start(new ProcessStartInfo(ownerUri.AbsoluteUri) { UseShellExecute = true });
+    return 0;
+}
+
+static async Task<int> DeployDeviceAttachments(HttpClient http, string token, string statePath, string stateDirectory, string?[] sensitive)
+{
+    using var local = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
+    using var prior = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, "sh011-attachment.json")));
+    var r = prior.RootElement;
+    var scriptId = local.RootElement.GetProperty("scriptId").GetString() ?? "";
+    var title = local.RootElement.GetProperty("title").GetString() ?? "";
+    var ownerId = r.GetProperty("ownerDeploymentId").GetString() ?? "";
+    var ownerUrl = r.GetProperty("ownerUrl").GetString() ?? "";
+    var ownerVersion = r.GetProperty("ownerVersion").GetInt32();
+    var publicId = r.GetProperty("publicDeploymentId").GetString() ?? "";
+    var publicUrl = r.GetProperty("publicUrl").GetString() ?? "";
+    var publicVersion = r.GetProperty("publicVersion").GetInt32();
+    if (!Regex.IsMatch(scriptId, @"^[A-Za-z0-9_-]{10,200}$") || !Regex.IsMatch(ownerId, @"^[A-Za-z0-9_-]{10,200}$") ||
+        !Regex.IsMatch(publicId, @"^[A-Za-z0-9_-]{10,200}$") || ownerId == publicId || ownerUrl == publicUrl ||
+        !title.StartsWith("StillHere-Provisioned-Test-", StringComparison.Ordinal) || r.GetProperty("scriptId").GetString() != scriptId ||
+        !GoogleExecUrl(ownerUrl, out _) || !GoogleExecUrl(publicUrl, out var publicUri))
+        throw new TestFailure("Local records do not identify the expected isolated test project and deployments.");
+    var projectUrl = "https://script.googleapis.com/v1/projects/" + Uri.EscapeDataString(scriptId);
+    var ownerDeploymentUrl = projectUrl + "/deployments/" + Uri.EscapeDataString(ownerId);
+    var publicDeploymentUrl = projectUrl + "/deployments/" + Uri.EscapeDataString(publicId);
+    string?[] redactions = [.. sensitive, scriptId, ownerId, ownerUrl, publicId, publicUrl];
+    using var metadata = await GoogleRequest(http, token, HttpMethod.Get, projectUrl, null, "Read test project", redactions);
+    if (metadata.RootElement.GetProperty("title").GetString() != title || metadata.RootElement.GetProperty("scriptId").GetString() != scriptId)
+        throw new TestFailure("Google project metadata does not match the local record.");
+    async Task VerifyDeployment(string endpoint, string id, string url, int version, string access, string execution)
+    {
+        using var d = await GoogleRequest(http, token, HttpMethod.Get, endpoint, null, "Inspect existing deployment", redactions);
+        if (d.RootElement.GetProperty("deploymentId").GetString() != id ||
+            d.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != version ||
+            !MatchesEntryPoint(d.RootElement, url, access, execution))
+            throw new TestFailure("Deployment changed. Refusing to proceed.");
+    }
+    await VerifyDeployment(ownerDeploymentUrl, ownerId, ownerUrl, ownerVersion, "MYSELF", "USER_ACCESSING");
+    await VerifyDeployment(publicDeploymentUrl, publicId, publicUrl, publicVersion, "ANYONE_ANONYMOUS", "USER_DEPLOYING");
+    using var current = await GoogleRequest(http, token, HttpMethod.Get, projectUrl + "/content", null, "Inspect SH-011A HEAD", redactions);
+    var files = current.RootElement.GetProperty("files").EnumerateArray().ToArray();
+    if (files.Length != 3) throw new TestFailure("Unexpected source-file count. Refusing to overwrite changes.");
+    string FileSource(string name, string kind) => files.Single(f => f.GetProperty("name").GetString() == name && f.GetProperty("type").GetString() == kind).GetProperty("source").GetString()!;
+    static string Norm(string s) => s.Replace("\r\n", "\n").Trim();
+    using var actualManifest = JsonDocument.Parse(FileSource("appsscript", "JSON"));
+    using var expectedManifest = JsonDocument.Parse(AttachmentAssets.Manifest);
+    if (Norm(FileSource("Code", "SERVER_JS")) != Norm(AttachmentAssets.Source) || Norm(FileSource("Setup", "HTML")) != Norm(AttachmentAssets.Html) ||
+        !JsonElement.DeepEquals(actualManifest.RootElement, expectedManifest.RootElement))
+        throw new TestFailure("SH-011A source or manifest differs from the expected test assets.");
+    await PingSavedDevice(stateDirectory);
+    Console.WriteLine("Verified exact private test source, both existing deployments and the paired device's ping.");
+    Console.WriteLine("This updates the ORIGINAL public deployment in place. Only HMAC-authenticated operations for one fixed 256-byte dummy attachment are added; no arbitrary file names, IDs or real data. The private setup deployment stays unchanged. No email, triggers or monitoring.");
+    Console.Write("Type DEVICE to deploy the bounded test (anything else cancels): ");
+    if (!string.Equals(Console.ReadLine()?.Trim(), "DEVICE", StringComparison.Ordinal)) { Console.WriteLine("Cancelled. No changes made."); return 0; }
+    await using (var attempt = new FileStream(Path.Combine(stateDirectory, "sh011b-device-deploy-attempt.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(attempt, new { title, startedUtc = DateTimeOffset.UtcNow });
+    using var uploaded = await GoogleRequest(http, token, HttpMethod.Put, projectUrl + "/content", new
+    {
+        files = new[] { new { name = "appsscript", type = "JSON", source = DeviceAttachmentAssets.Manifest },
+                        new { name = "Code", type = "SERVER_JS", source = DeviceAttachmentAssets.Source } }
+    }, "Upload bounded authenticated attachment test", redactions);
+    Console.WriteLine("PASS: bounded device attachment code uploaded to HEAD.");
+    using var version = await GoogleRequest(http, token, HttpMethod.Post, projectUrl + "/versions", new { description = "SH-011B authenticated dummy attachment" }, "Create attachment test version", redactions);
+    var versionNumber = version.RootElement.GetProperty("versionNumber").GetInt32();
+    using var updated = await GoogleRequest(http, token, HttpMethod.Put, publicDeploymentUrl, new
+    {
+        deploymentConfig = new { scriptId, versionNumber, manifestFileName = "appsscript", description = "SH-011B bounded authenticated attachment" }
+    }, "Update original public deployment", redactions);
+    await VerifyDeployment(publicDeploymentUrl, publicId, publicUrl, versionNumber, "ANYONE_ANONYMOUS", "USER_DEPLOYING");
+    await VerifyDeployment(ownerDeploymentUrl, ownerId, ownerUrl, ownerVersion, "MYSELF", "USER_ACCESSING");
+    Console.WriteLine("PASS: public deployment updated at original URL; private setup deployment unchanged.");
+    // Record the actual deployed version before testing the endpoint; never redeploy blindly after an ambiguous response.
+    await using (var record = new FileStream(Path.Combine(stateDirectory, "sh011b-device.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(record, new { scriptId, ownerDeploymentId = ownerId, ownerUrl, ownerVersion, publicDeploymentId = publicId, publicUrl, publicVersion = versionNumber });
+    using var anon = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(60) };
+    using var response = await anon.GetAsync(publicUri);
+    if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "application/json")
+        throw new TestFailure("Public health did not return JSON. Owner execution may require authorization; inspect before proceeding.");
+    using var health = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    if (health.RootElement.GetProperty("version").GetString() != "0.0.4") throw new TestFailure("Unexpected public health version.");
+    await PingSavedDevice(stateDirectory);
+    Console.WriteLine("PASS: public health 0.0.4 and saved-key ping accepted. No attachment created by deployment.");
+    Console.WriteLine("Run attachment-device-test in a new process; no Google OAuth is needed for that command.");
     return 0;
 }
 
