@@ -50,13 +50,16 @@ try
     { Console.Write(MonitoringRecurringAssets.Source); return 0; }
     if (args.Length == 1 && args[0].Equals("dump-delivery-ledger-source", StringComparison.OrdinalIgnoreCase))
     { Console.Write(DeliveryLedgerAssets.Source); return 0; }
+    if (args.Length == 1 && args[0].Equals("dump-recovery-test-source", StringComparison.OrdinalIgnoreCase))
+    { Console.Write(RecoveryAssets.Source); return 0; }
     if (args.Length == 1 && (args[0].Equals("recipients-test", StringComparison.OrdinalIgnoreCase) || args[0].Equals("recipients-status", StringComparison.OrdinalIgnoreCase)))
         return await DeviceAttachmentClient.Run(stateDirectory, args[0].Equals("recipients-status", StringComparison.OrdinalIgnoreCase), recipients: true);
     bool recipientRecovery = args.Length > 0 && args[0].Equals("recipients-recover", StringComparison.OrdinalIgnoreCase);
     bool monitoringDiagnostic = args.Length > 0 && args[0].Equals("monitoring-diagnostic-deploy", StringComparison.OrdinalIgnoreCase);
     bool monitoringRecurring = args.Length > 0 && args[0].Equals("monitoring-recurring-deploy", StringComparison.OrdinalIgnoreCase);
     bool deliveryLedger = args.Length > 0 && args[0].Equals("ledger-deploy", StringComparison.OrdinalIgnoreCase);
-    bool monitoring = deliveryLedger || monitoringRecurring || monitoringDiagnostic || (args.Length > 0 && args[0].Equals("monitoring-deploy", StringComparison.OrdinalIgnoreCase));
+    bool recoveryProbe = args.Length > 0 && args[0].Equals("recovery-probe-deploy", StringComparison.OrdinalIgnoreCase);
+    bool monitoring = recoveryProbe || deliveryLedger || monitoringRecurring || monitoringDiagnostic || (args.Length > 0 && args[0].Equals("monitoring-deploy", StringComparison.OrdinalIgnoreCase));
     bool recipientDeployment = recipientRecovery || (args.Length > 0 && args[0].Equals("recipients-deploy", StringComparison.OrdinalIgnoreCase));
     bool draftDeployment = args.Length > 0 && args[0].Equals("drafts-deploy", StringComparison.OrdinalIgnoreCase);
     bool mailAttachment = args.Length > 0 && args[0].Equals("attachment-mail", StringComparison.OrdinalIgnoreCase);
@@ -70,7 +73,7 @@ try
     bool storage = args.Length > 0 && args[0].Equals("storage", StringComparison.OrdinalIgnoreCase);
     bool pair = args.Length > 0 && args[0].Equals("pair", StringComparison.OrdinalIgnoreCase);
     var credentialArgs = deploy || upgrade || runtime || timer || pair || storage || attachment || deviceAttachment || mailAttachment || monitoring ? args.Skip(1).ToArray() : args;
-    Console.WriteLine(deliveryLedger ? "StillHere - SH-016: owner-only synthetic delivery ledger test" : monitoringRecurring ? "StillHere - SH-015: recurrence-only after observed daily registration" : monitoringDiagnostic ? "StillHere - SH-015: owner-only trigger failure diagnostics" : monitoring ? "StillHere - SH-015: private calendar and bounded recurring timer test" : recipientRecovery ? "StillHere - SH-014A: read-only deployment recovery" :
+    Console.WriteLine(recoveryProbe ? "StillHere - SH-017: synthetic recovery, safe read retries, and health" : deliveryLedger ? "StillHere - SH-016: owner-only synthetic delivery ledger test" : monitoringRecurring ? "StillHere - SH-015: recurrence-only after observed daily registration" : monitoringDiagnostic ? "StillHere - SH-015: owner-only trigger failure diagnostics" : monitoring ? "StillHere - SH-015: private calendar and bounded recurring timer test" : recipientRecovery ? "StillHere - SH-014A: read-only deployment recovery" :
         recipientDeployment ? "StillHere - SH-014A: deploy synthetic recipient and policy drafts" :
         draftDeployment ? "StillHere - SH-013: deploy signed synthetic draft CRUD" :
         mailAttachment ? "StillHere - SH-012: owner-only one-shot attachment email" :
@@ -95,7 +98,8 @@ try
     if (monitoringDiagnostic && !File.Exists(Path.Combine(stateDirectory, "sh015-monitoring.json"))) throw new TestFailure("No original SH-015 deployment record; inspect before recovery.");
     if (monitoringRecurring && !File.Exists(Path.Combine(stateDirectory, "sh015-monitoring-diagnostic.json"))) throw new TestFailure("No SH-015 diagnostic deployment record; inspect before proceeding.");
     if (deliveryLedger && !File.Exists(Path.Combine(stateDirectory, "sh015-monitoring-recurring.json"))) throw new TestFailure("Complete the SH-015 recurrence test first.");
-    var monitoringRecordName = deliveryLedger ? "sh016-ledger.json" : monitoringRecurring ? "sh015-monitoring-recurring.json" : monitoringDiagnostic ? "sh015-monitoring-diagnostic.json" : "sh015-monitoring.json";
+    if (recoveryProbe && !File.Exists(Path.Combine(stateDirectory, "sh016-ledger.json"))) throw new TestFailure("Complete SH-016 first.");
+    var monitoringRecordName = recoveryProbe ? "sh017-recovery.json" : deliveryLedger ? "sh016-ledger.json" : monitoringRecurring ? "sh015-monitoring-recurring.json" : monitoringDiagnostic ? "sh015-monitoring-diagnostic.json" : "sh015-monitoring.json";
     if (monitoring && File.Exists(Path.Combine(stateDirectory, monitoringRecordName)))
     {
         using var recorded = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, monitoringRecordName)));
@@ -291,7 +295,7 @@ try
             [token, clientId, clientSecret, authCode, verifier, state]);
     if (monitoring)
         return await PrepareMonitoringProbe(http, token, statePath, stateDirectory,
-            [token, clientId, clientSecret, authCode, verifier, state], monitoringDiagnostic, monitoringRecurring, deliveryLedger);
+            [token, clientId, clientSecret, authCode, verifier, state], monitoringDiagnostic, monitoringRecurring, deliveryLedger, recoveryProbe);
     if (deviceAttachment)
         return await DeployDeviceAttachments(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state], deviceDiagnostic, draftDeployment, recipientDeployment);
@@ -1244,17 +1248,16 @@ static async Task<int> RecoverRecipientDeployment(HttpClient http, string token,
     return 0;
 }
 
-static async Task<int> PrepareMonitoringProbe(HttpClient http, string token, string statePath, string stateDirectory, string?[] sensitive, bool diagnostic = false, bool recurring = false, bool ledger = false)
+static async Task<int> PrepareMonitoringProbe(HttpClient http, string token, string statePath, string stateDirectory, string?[] sensitive, bool diagnostic = false, bool recurring = false, bool ledger = false, bool recovery = false)
 {
-    var prefix = ledger ? "sh016-ledger" : recurring ? "sh015-monitoring-recurring" : diagnostic ? "sh015-monitoring-diagnostic" : "sh015-monitoring";
-    var stage = ledger ? "SH-016" : "SH-015";
+    var prefix = recovery ? "sh017-recovery" : ledger ? "sh016-ledger" : recurring ? "sh015-monitoring-recurring" : diagnostic ? "sh015-monitoring-diagnostic" : "sh015-monitoring";
+    var stage = recovery ? "SH-017" : ledger ? "SH-016" : "SH-015";
     var attemptPath = Path.Combine(stateDirectory, prefix + "-attempt.json");
     bool recovering = File.Exists(attemptPath);
     using var local = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
-    using var prior = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, ledger ? "sh015-monitoring-recurring.json" : recurring ? "sh015-monitoring-diagnostic.json" : diagnostic ? "sh015-monitoring.json" : "sh014a-recipients.json")));
-    var targetManifest = ledger ? DeliveryLedgerAssets.Manifest : recurring ? MonitoringRecurringAssets.Manifest : diagnostic ? MonitoringDiagnosticAssets.Manifest : MonitoringAssets.Manifest;
-    var targetSource = ledger ? DeliveryLedgerAssets.Source : recurring ? MonitoringRecurringAssets.Source : diagnostic ? MonitoringDiagnosticAssets.Source : MonitoringAssets.Source;
-    var targetHtml = ledger ? DeliveryLedgerAssets.Html : recurring ? MonitoringRecurringAssets.Html : diagnostic ? MonitoringDiagnosticAssets.Html : MonitoringAssets.Html;
+    using var prior = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, recovery ? "sh016-ledger.json" : ledger ? "sh015-monitoring-recurring.json" : recurring ? "sh015-monitoring-diagnostic.json" : diagnostic ? "sh015-monitoring.json" : "sh014a-recipients.json")));
+    var (targetManifest,targetSource,targetHtml) = recovery ? (RecoveryAssets.Manifest,RecoveryAssets.Source,RecoveryAssets.Html) : ledger ? (DeliveryLedgerAssets.Manifest,DeliveryLedgerAssets.Source,DeliveryLedgerAssets.Html) : recurring ? (MonitoringRecurringAssets.Manifest,MonitoringRecurringAssets.Source,MonitoringRecurringAssets.Html) : diagnostic ? (MonitoringDiagnosticAssets.Manifest,MonitoringDiagnosticAssets.Source,MonitoringDiagnosticAssets.Html) : (MonitoringAssets.Manifest,MonitoringAssets.Source,MonitoringAssets.Html);
+    var (previousManifest,previousSource,previousHtml) = recovery ? (DeliveryLedgerAssets.Manifest,DeliveryLedgerAssets.Source,DeliveryLedgerAssets.Html) : ledger ? (MonitoringRecurringAssets.Manifest,MonitoringRecurringAssets.Source,MonitoringRecurringAssets.Html) : recurring ? (MonitoringDiagnosticAssets.Manifest,MonitoringDiagnosticAssets.Source,MonitoringDiagnosticAssets.Html) : diagnostic ? (MonitoringAssets.Manifest,MonitoringAssets.Source,MonitoringAssets.Html) : (MailAttachmentAssets.Manifest,MailAttachmentAssets.Source,MailAttachmentAssets.Html);
     var r = prior.RootElement;
     var title = local.RootElement.GetProperty("title").GetString() ?? "";
     var scriptId = local.RootElement.GetProperty("scriptId").GetString() ?? "";
@@ -1316,17 +1319,17 @@ static async Task<int> PrepareMonitoringProbe(HttpClient http, string token, str
     }
     else
     {
-        if(observed!=priorOwnerVersion||!(ledger?Exact(head.RootElement,MonitoringRecurringAssets.Manifest,MonitoringRecurringAssets.Source,MonitoringRecurringAssets.Html):recurring?Exact(head.RootElement,MonitoringDiagnosticAssets.Manifest,MonitoringDiagnosticAssets.Source,MonitoringDiagnosticAssets.Html):diagnostic?Exact(head.RootElement,MonitoringAssets.Manifest,MonitoringAssets.Source,MonitoringAssets.Html):Exact(head.RootElement,RecipientAssets.Manifest,RecipientAssets.Source)))throw new TestFailure("Previous private version or HEAD differs; refusing to overwrite.");
+        if(observed!=priorOwnerVersion||!((recovery||ledger||recurring||diagnostic)?Exact(head.RootElement,previousManifest,previousSource,previousHtml):Exact(head.RootElement,RecipientAssets.Manifest,RecipientAssets.Source)))throw new TestFailure("Previous private version or HEAD differs; refusing to overwrite.");
         using var immutable=await GoogleRequest(http,token,HttpMethod.Get,projectUrl+"/content?versionNumber="+priorOwnerVersion,null,"Verify original private version",redactions);
-        if(!(ledger?Exact(immutable.RootElement,MonitoringRecurringAssets.Manifest,MonitoringRecurringAssets.Source,MonitoringRecurringAssets.Html):recurring?Exact(immutable.RootElement,MonitoringDiagnosticAssets.Manifest,MonitoringDiagnosticAssets.Source,MonitoringDiagnosticAssets.Html):diagnostic?Exact(immutable.RootElement,MonitoringAssets.Manifest,MonitoringAssets.Source,MonitoringAssets.Html):Exact(immutable.RootElement,MailAttachmentAssets.Manifest,MailAttachmentAssets.Source,MailAttachmentAssets.Html)))throw new TestFailure("Unexpected previous owner-only source.");
+        if(!Exact(immutable.RootElement,previousManifest,previousSource,previousHtml))throw new TestFailure("Unexpected previous owner-only source.");
         Console.WriteLine("PASS: exact SH-014A public deployment, signed PASS, previous private version and current HEAD verified.");
-        Console.WriteLine(ledger?"Confirm SH-015 PASS and zero triggers. This updates only the owner-only page with a synthetic delivery ledger. The owner must explicitly stage and verify five fictional fixtures; no real recipients, mail, triggers, monitoring or Drive writes. Prior SH-015 records remain intact.":recurring?"The previous diagnostic returned and observed a daily trigger; its delete call failed but status showed zero triggers. Confirm the current status still reports zero total and test triggers. This updates only the owner-only page; independently checks previous registration and cleanup before an explicit recurrence-only test, with no new daily trigger. The failed records remain intact.":diagnostic?"This updates only the owner-only page and adds phase/error diagnostics and bounded trigger-list polling. The prior failed run stays intact. A new isolated attempt is allowed only with zero triggers and zero previous ticks. Confirm your last SH-015 status shows zero triggers before proceeding.":"This updates only the owner-only page. No mail or Drive scope is requested by the new private code. Deployment itself creates no triggers. An explicit owner click will test daily registration and three accelerated minute ticks, then remove the test triggers.");
-        var confirmation=ledger?"LEDGER":recurring?"RECURRING":diagnostic?"MONITORDIAG":"MONITORING";
+        Console.WriteLine(recovery?"Confirm SH-016 PASS and zero triggers. This updates only the private page with seven deterministic simulated read failures/recovery cases. The prior synthetic delivery ledger is verified read-only and never retried. No actual external failure, mail, monitoring, trigger or Drive write.":ledger?"Confirm SH-015 PASS and zero triggers. This updates only the owner-only page with a synthetic delivery ledger. The owner must explicitly stage and verify five fictional fixtures; no real recipients, mail, triggers, monitoring or Drive writes. Prior SH-015 records remain intact.":recurring?"The previous diagnostic returned and observed a daily trigger; its delete call failed but status showed zero triggers. Confirm the current status still reports zero total and test triggers. This updates only the owner-only page; independently checks previous registration and cleanup before an explicit recurrence-only test, with no new daily trigger. The failed records remain intact.":diagnostic?"This updates only the owner-only page and adds phase/error diagnostics and bounded trigger-list polling. The prior failed run stays intact. A new isolated attempt is allowed only with zero triggers and zero previous ticks. Confirm your last SH-015 status shows zero triggers before proceeding.":"This updates only the owner-only page. No mail or Drive scope is requested by the new private code. Deployment itself creates no triggers. An explicit owner click will test daily registration and three accelerated minute ticks, then remove the test triggers.");
+        var confirmation=recovery?"RECOVERY":ledger?"LEDGER":recurring?"RECURRING":diagnostic?"MONITORDIAG":"MONITORING";
         Console.Write($"Type {confirmation} to deploy this isolated test (anything else cancels): ");
         if(Console.ReadLine()?.Trim()!=confirmation){Console.WriteLine("Cancelled. No changes made.");return 0;}
         await using(var attempt=new FileStream(attemptPath,FileMode.CreateNew,FileAccess.Write,FileShare.None))await JsonSerializer.SerializeAsync(attempt,new{title,startedUtc=DateTimeOffset.UtcNow});
         using var upload=await GoogleRequest(http,token,HttpMethod.Put,projectUrl+"/content",new{files=new[]{new{name="appsscript",type="JSON",source=targetManifest},new{name="Code",type="SERVER_JS",source=targetSource},new{name="Setup",type="HTML",source=targetHtml}}},$"Upload private {stage} probe",redactions);
-        using var ver=await GoogleRequest(http,token,HttpMethod.Post,projectUrl+"/versions",new{description=ledger?"SH-016 synthetic delivery ledger":recurring?"SH-015 recurrence-only probe":diagnostic?"SH-015 trigger diagnostics":"SH-015 inert calendar and recurring timer probe"},$"Create private {stage} version",redactions);
+        using var ver=await GoogleRequest(http,token,HttpMethod.Post,projectUrl+"/versions",new{description=recovery?"SH-017 synthetic recovery probe":ledger?"SH-016 synthetic delivery ledger":recurring?"SH-015 recurrence-only probe":diagnostic?"SH-015 trigger diagnostics":"SH-015 inert calendar and recurring timer probe"},$"Create private {stage} version",redactions);
         expected=ver.RootElement.GetProperty("versionNumber").GetInt32();
         using var update=await GoogleRequest(http,token,HttpMethod.Put,ownerEndpoint,new{deploymentConfig=new{scriptId,versionNumber=expected,manifestFileName="appsscript",description=stage+" owner-only test"}},"Update original owner-only deployment",redactions);
         // Google can temporarily report the old version. Retry only reads, never writes.
@@ -1346,7 +1349,7 @@ static async Task<int> PrepareMonitoringProbe(HttpClient http, string token, str
     await VerifyPublic();
     await using(var record=new FileStream(Path.Combine(stateDirectory,prefix+".json"),FileMode.CreateNew,FileAccess.Write,FileShare.None))await JsonSerializer.SerializeAsync(record,new{scriptId,ownerDeploymentId=ownerId,ownerUrl,ownerVersion=expected,publicDeploymentId=publicId,publicUrl,publicVersion});
     Console.WriteLine($"PASS: owner-only probe version {expected} verified; original public deployment version {publicVersion} unchanged.");
-    Console.WriteLine(ledger?"Open the private page in the test Google account. Stage only when READY, then verify from a separate invocation. Report only the status JSON. No real mail or triggers are created.":"Open the private page in the test Google account. Start only when READY and all calendar tests pass. Do not edit/redeploy HEAD until PASS with zero triggers or cancellation verified. Report only the status JSON.");
+    Console.WriteLine(ledger||recovery?"Open the private page in the test Google account. Stage only when READY, then verify from a separate invocation. Report only the status JSON. No real mail or triggers are created.":"Open the private page in the test Google account. Start only when READY and all calendar tests pass. Do not edit/redeploy HEAD until PASS with zero triggers or cancellation verified. Report only the status JSON.");
     Process.Start(new ProcessStartInfo(ownerUri.AbsoluteUri){UseShellExecute=true});
     return 0;
 }
