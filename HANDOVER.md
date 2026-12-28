@@ -3,7 +3,7 @@
 **Updated:** 28 December 2026 (Europe/London)  
 **Repository:** https://github.com/Coolkama/StillHere (public, main branch)  
 **Status:** Core user-owned backend provisioning feasibility demonstrated; SH-001–008 basic tests and SH-009B–E3/F1 passed. Responsive standalone UI v7 and working branding approved for development reference; neither is a production app. Remaining backend safeguards, storage, group delivery and native contact access are open.  
-**Next:** SH-017 — failure recovery, retries and backend health. [SH-016](docs/Testing/SH-016-Durable-Delivery-Ledger.md) live bounded PASS: four simulated receipts, 3 duplicate refusals and 6 uncertain refusals, separate invocation and known preflight retry verified, zero triggers, no real delivery or monitoring. SENDING/UNKNOWN never retry automatically; at most one attempt, not exactly-once delivery. Actual abrupt process death and real provider reconciliation remain unverified. SH-014B deferred to E2E. UI unchanged.
+**Next:** [SH-017 — failure recovery, retries and backend health](docs/Testing/SH-017-Failure-Recovery.md). Offline PASS; SH-016 live synthetic ledger PASS. Run `dotnet run --no-build --project "C:\Users\Coolk\Documents\Codex\2026-12-27\new-chat\work\StillHere.ProvisioningTest" -- recovery-probe-deploy`, management OAuth, `RECOVERY`; owner page READY then Run simulated failures, then Verify recovery in new execution. Final PASS: 3,2,4,1,1,1,1 read counts; prior ledger intact, 3 uncertain deliveries still blocked, no automatic delivery retries, zero triggers, no real email/monitoring/Drive changes. Simulated health recovery distinct from actual service health. SH-014B deferred to E2E. UI unchanged.
 
 ## UI and product-design checkpoint — 28 December 2026
 
