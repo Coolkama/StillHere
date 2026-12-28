@@ -60,6 +60,8 @@ internal static class DeviceAttachmentClient
                 Console.WriteLine("Authenticated status: " + State(initial));
                 foreach (var f in new[] { "originalStorageVerified", "attachmentPrivate", "serverBytesMatch", "attachmentTrashed", "retrievalBlockedAfterRemoval" })
                     if (initial.TryGetProperty(f,out var v) && (v.ValueKind is JsonValueKind.True or JsonValueKind.False)) Console.WriteLine($"{f}: {v.GetBoolean()}");
+                if (initial.TryGetProperty("storageDiagnostic", out var probe))
+                    PrintDiagnostic(probe);
                 return 0;
             }
             if (File.Exists(attemptPath)) throw new TestFailure("A round-trip attempt is recorded. Use attachment-device-status; do not retry writes blindly.");
@@ -99,5 +101,25 @@ internal static class DeviceAttachmentClient
             return 0;
         }
         finally { CryptographicOperations.ZeroMemory(secret); }
+    }
+    private static void PrintDiagnostic(JsonElement value)
+    {
+        // The server returns only this fixed schema; never echo raw API responses, file IDs, account data or tokens.
+        var fields = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "storageStatus", "folderRecorded", "fileRecorded", "ownerIdentityAvailable", "storageCreated", "timerCompleted", "driveAccount", "folder", "file", "recorded", "advancedMetadata", "advancedPermissions", "restMetadata", "restPermissions", "reason", "http", "me", "emailAvailable", "emailMatchesSession", "idMatches", "nameMatches", "typeMatches", "ownedByMe", "ownerCount", "ownerMe", "ownerEmailAvailable", "ownerEmailMatchesSession", "parentMatches", "notTrashed", "permissionCount", "onlyOwner"
+        };
+        object? Sanitize(JsonElement v, int depth)
+        {
+            if (depth > 5) return null;
+            if (v.ValueKind == JsonValueKind.Object)
+                return v.EnumerateObject().Where(p => fields.Contains(p.Name)).ToDictionary(p => p.Name, p => Sanitize(p.Value, depth + 1));
+            if (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False) return v.GetBoolean();
+            if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) && n >= 0 && n <= 999) return n;
+            if (v.ValueKind == JsonValueKind.String && System.Text.RegularExpressions.Regex.IsMatch(v.GetString()!, "^[A-Z_]{1,64}$")) return v.GetString();
+            return null;
+        }
+        Console.WriteLine("Read-only Drive diagnostic (sanitized):");
+        Console.WriteLine(JsonSerializer.Serialize(Sanitize(value, 0), new JsonSerializerOptions { WriteIndented = true }));
     }
 }
