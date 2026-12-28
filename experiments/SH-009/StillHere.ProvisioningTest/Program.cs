@@ -31,20 +31,22 @@ try
     bool upgrade = args.Length > 0 && args[0].Equals("upgrade", StringComparison.OrdinalIgnoreCase);
     bool runtime = args.Length > 0 && args[0].Equals("runtime", StringComparison.OrdinalIgnoreCase);
     bool timer = args.Length > 0 && args[0].Equals("timer", StringComparison.OrdinalIgnoreCase);
+    bool storage = args.Length > 0 && args[0].Equals("storage", StringComparison.OrdinalIgnoreCase);
     bool pair = args.Length > 0 && args[0].Equals("pair", StringComparison.OrdinalIgnoreCase);
-    var credentialArgs = deploy || upgrade || runtime || timer || pair ? args.Skip(1).ToArray() : args;
-    Console.WriteLine(pair ? "StillHere - SH-009E3: private pairing and authenticated ping" :
-        timer ? "StillHere - SH-009E2: owner-only one-off timer test" :
-        runtime ? "StillHere - SH-009E1: owner-only runtime consent test" :
-        upgrade ? "StillHere - SH-009D: upgrade the existing deployment" :
-        deploy ? "StillHere - SH-009C: deploy harmless health endpoint"
-        : "StillHere - SH-009B: create an isolated backend");
-    if (!deploy && !upgrade && !runtime && !timer && !pair && File.Exists(statePath))
+    var credentialArgs = deploy || upgrade || runtime || timer || pair || storage ? args.Skip(1).ToArray() : args;
+    Console.WriteLine(storage ? "StillHere - SH-010: private Drive storage" :
+        pair ? "StillHere — SH-009E3: private pairing and authenticated ping" :
+        timer ? "StillHere — SH-009E2: owner-only one-off timer test" :
+        runtime ? "StillHere — SH-009E1: owner-only runtime consent test" :
+        upgrade ? "StillHere — SH-009D: upgrade the existing deployment" :
+        deploy ? "StillHere — SH-009C: deploy harmless health endpoint"
+        : "StillHere — SH-009B: create an isolated backend");
+    if (!deploy && !upgrade && !runtime && !timer && !pair && !storage && File.Exists(statePath))
     {
         Console.WriteLine("A test project is recorded locally. Run with the deploy argument for SH-009C.");
         return 1;
     }
-    if ((deploy || upgrade || runtime || timer || pair) && !File.Exists(statePath))
+    if ((deploy || upgrade || runtime || timer || pair || storage) && !File.Exists(statePath))
         throw new TestFailure("No locally recorded SH-009B project. Run the create test first.");
     if (deploy && File.Exists(Path.Combine(stateDirectory, "sh009-deploy-attempt.json")))
         throw new TestFailure("A deployment attempt has already been recorded. Inspect it before retrying.");
@@ -65,6 +67,19 @@ try
     if (pair && File.Exists(Path.Combine(stateDirectory, "sh009-pair-attempt.json")))
         throw new TestFailure("A pairing attempt already exists. Inspect its state before retrying.");
 
+    if (storage && !File.Exists(Path.Combine(stateDirectory, "sh009-pair.json")))
+        throw new TestFailure("Complete SH-009E3 pairing and verify the saved-device ping before SH-010.");
+    if (storage && File.Exists(Path.Combine(stateDirectory, "sh010-storage.json")))
+    {
+        using var recorded = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, "sh010-storage.json")));
+        if (!GoogleExecUrl(recorded.RootElement.GetProperty("ownerUrl").GetString(), out var existingOwnerUri))
+            throw new TestFailure("Invalid recorded owner-only endpoint.");
+        Console.WriteLine("Opening recorded private storage page; no new deployment or OAuth request.");
+        Process.Start(new ProcessStartInfo(existingOwnerUri.AbsoluteUri) { UseShellExecute = true });
+        return 0;
+    }
+    if (storage && File.Exists(Path.Combine(stateDirectory, "sh010-storage-attempt.json")))
+        throw new TestFailure("A storage deployment attempt is already recorded. Inspect before retrying.");
     if (credentialArgs.Length == 0)
         Console.Write("Enter the local path to your downloaded OAuth credentials JSON: ");
     var credentialsPath = (credentialArgs.Length == 0 ? Console.ReadLine() : credentialArgs[0])?.Trim().Trim('"');
@@ -176,6 +191,9 @@ try
             [token, clientId, clientSecret, authCode, verifier, state]);
     if (timer)
         return await PrepareOwnerTimer(http, token, statePath, stateDirectory,
+            [token, clientId, clientSecret, authCode, verifier, state]);
+    if (storage)
+        return await PreparePrivateStorage(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state]);
     if (pair)
         return await TestSecurePairing(http, token, statePath, stateDirectory,
@@ -816,6 +834,97 @@ static async Task<int> TestSecurePairing(HttpClient http, string token, string s
     return 0;
 }
 
+static async Task<int> PreparePrivateStorage(HttpClient http, string token, string statePath, string stateDirectory, string?[] sensitive)
+{
+    using var local = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
+    using var pair = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, "sh009-pair.json")));
+    var r = pair.RootElement;
+    var scriptId = local.RootElement.GetProperty("scriptId").GetString() ?? "";
+    var title = local.RootElement.GetProperty("title").GetString() ?? "";
+    var ownerId = r.GetProperty("ownerDeploymentId").GetString() ?? "";
+    var ownerUrl = r.GetProperty("ownerUrl").GetString() ?? "";
+    var ownerVersion = r.GetProperty("ownerVersion").GetInt32();
+    var publicId = r.GetProperty("publicDeploymentId").GetString() ?? "";
+    var publicUrl = r.GetProperty("publicUrl").GetString() ?? "";
+    var publicVersion = r.GetProperty("publicVersion").GetInt32();
+    if (!Regex.IsMatch(scriptId, @"^[A-Za-z0-9_-]{10,200}$") || !Regex.IsMatch(ownerId, @"^[A-Za-z0-9_-]{10,200}$") ||
+        !Regex.IsMatch(publicId, @"^[A-Za-z0-9_-]{10,200}$") || ownerId == publicId || ownerUrl == publicUrl ||
+        !title.StartsWith("StillHere-Provisioned-Test-", StringComparison.Ordinal) || r.GetProperty("scriptId").GetString() != scriptId ||
+        !GoogleExecUrl(ownerUrl, out var ownerUri) || !GoogleExecUrl(publicUrl, out var publicUri))
+        throw new TestFailure("Local records do not identify the expected isolated test project and deployments.");
+    var projectUrl = "https://script.googleapis.com/v1/projects/" + Uri.EscapeDataString(scriptId);
+    var ownerDeploymentUrl = projectUrl + "/deployments/" + Uri.EscapeDataString(ownerId);
+    var publicDeploymentUrl = projectUrl + "/deployments/" + Uri.EscapeDataString(publicId);
+    string?[] redactions = [.. sensitive, scriptId, ownerId, ownerUrl, publicId, publicUrl];
+    using var metadata = await GoogleRequest(http, token, HttpMethod.Get, projectUrl, null, "Read test project", redactions);
+    if (metadata.RootElement.GetProperty("title").GetString() != title || metadata.RootElement.GetProperty("scriptId").GetString() != scriptId)
+        throw new TestFailure("Google project metadata does not match the local record.");
+    using var owner = await GoogleRequest(http, token, HttpMethod.Get, ownerDeploymentUrl, null, "Inspect private deployment", redactions);
+    if (owner.RootElement.GetProperty("deploymentId").GetString() != ownerId ||
+        owner.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != ownerVersion ||
+        !MatchesEntryPoint(owner.RootElement, ownerUrl, "MYSELF", "USER_ACCESSING"))
+        throw new TestFailure("Private setup deployment changed. Refusing to proceed.");
+    async Task VerifyPublic()
+    {
+        using var published = await GoogleRequest(http, token, HttpMethod.Get, publicDeploymentUrl, null, "Inspect public ping deployment", redactions);
+        if (published.RootElement.GetProperty("deploymentId").GetString() != publicId ||
+            published.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != publicVersion ||
+            !MatchesEntryPoint(published.RootElement, publicUrl, "ANYONE_ANONYMOUS", "USER_DEPLOYING"))
+            throw new TestFailure("Public deployment changed. Stop and inspect the test project.");
+        using var anon = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(60) };
+        using var response = await anon.GetAsync(publicUri);
+        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "application/json")
+            throw new TestFailure("Public ping endpoint health check did not return JSON.");
+        using var result = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        if (!result.RootElement.TryGetProperty("version", out var v) || v.GetString() != "0.0.3")
+            throw new TestFailure("Existing public endpoint no longer returns expected health version 0.0.3.");
+    }
+    await VerifyPublic();
+    using var current = await GoogleRequest(http, token, HttpMethod.Get, projectUrl + "/content", null, "Inspect authenticated-ping HEAD", redactions);
+    var files = current.RootElement.GetProperty("files").EnumerateArray().ToArray();
+    if (files.Length != 2) throw new TestFailure("Unexpected source-file count. Refusing to overwrite changes.");
+    string FileSource(string name, string kind) => files.Single(f => f.GetProperty("name").GetString() == name && f.GetProperty("type").GetString() == kind).GetProperty("source").GetString()!;
+    if (FileSource("Code", "SERVER_JS").Replace("\r\n", "\n").Trim() != PairingAssets.PublicSource.Replace("\r\n", "\n").Trim())
+        throw new TestFailure("Authenticated-ping source changed. Refusing to overwrite it.");
+    using var headManifest = JsonDocument.Parse(FileSource("appsscript", "JSON"));
+    var web = headManifest.RootElement.GetProperty("webapp");
+    if (web.GetProperty("access").GetString() != "ANYONE_ANONYMOUS" || web.GetProperty("executeAs").GetString() != "USER_DEPLOYING")
+        throw new TestFailure("Unexpected HEAD manifest configuration.");
+    Console.WriteLine("Verified the isolated project, exact ping source and both deployments.");
+    Console.WriteLine("This updates only the existing owner-only setup page. It requests per-file Drive access, not access to your entire Drive.");
+    Console.WriteLine("The page can create one private folder and one tiny dummy text file only after your explicit click. It checks owner identity and sharing permissions. No email or trigger is created.");
+    Console.Write("Type STORAGE to deploy the private test page (anything else cancels): ");
+    if (!string.Equals(Console.ReadLine()?.Trim(), "STORAGE", StringComparison.Ordinal))
+    { Console.WriteLine("Cancelled. No project content changed."); return 0; }
+    await using (var attempt = new FileStream(Path.Combine(stateDirectory, "sh010-storage-attempt.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(attempt, new { title, startedUtc = DateTimeOffset.UtcNow });
+    using var uploaded = await GoogleRequest(http, token, HttpMethod.Put, projectUrl + "/content", new
+    {
+        files = new[] { new { name = "appsscript", type = "JSON", source = StorageAssets.Manifest },
+                        new { name = "Code", type = "SERVER_JS", source = StorageAssets.Source },
+                        new { name = "Setup", type = "HTML", source = StorageAssets.Html } }
+    }, "Upload owner-only storage test", redactions);
+    Console.WriteLine("PASS: private Drive test uploaded to HEAD.");
+    using var version = await GoogleRequest(http, token, HttpMethod.Post, projectUrl + "/versions", new { description = "SH-010 private Drive storage" }, "Create storage test version", redactions);
+    var versionNumber = version.RootElement.GetProperty("versionNumber").GetInt32();
+    using var updated = await GoogleRequest(http, token, HttpMethod.Put, ownerDeploymentUrl, new
+    {
+        deploymentConfig = new { scriptId, versionNumber, manifestFileName = "appsscript", description = "SH-010 owner-only storage" }
+    }, "Update private setup deployment", redactions);
+    if (updated.RootElement.GetProperty("deploymentId").GetString() != ownerId ||
+        updated.RootElement.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32() != versionNumber ||
+        !MatchesEntryPoint(updated.RootElement, ownerUrl, "MYSELF", "USER_ACCESSING"))
+        throw new TestFailure("Storage deployment did not preserve the original private URL and access.");
+    Console.WriteLine($"PASS: owner-only storage test deployed as version {versionNumber}, same URL and owner-only access.");
+    await VerifyPublic();
+    Console.WriteLine("PASS: public ping deployment and anonymous health version are unchanged.");
+    await using (var record = new FileStream(Path.Combine(stateDirectory, "sh010-storage.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(record, new { scriptId, ownerDeploymentId = ownerId, ownerUrl, ownerVersion = versionNumber, publicDeploymentId = publicId, publicUrl, publicVersion });
+    Console.WriteLine("Opening private storage page. Review Google consent for per-file Drive access if requested. Click Create test storage only after READY. Report the status JSON, not the page URL or account details.");
+    Process.Start(new ProcessStartInfo(ownerUri.AbsoluteUri) { UseShellExecute = true });
+    return 0;
+}
+
 static string? ReadHiddenKey()
 {
     if (Console.IsInputRedirected) throw new TestFailure("Interactive console required for hidden pairing-key entry.");
@@ -844,7 +953,7 @@ static async Task<bool> PingResult(HttpClient client, Uri uri, object body)
 static async Task<int> PingSavedDevice(string stateDirectory)
 {
     // This branch deliberately never enters the Google OAuth flow or reads its credentials file.
-    Console.WriteLine("StillHere - SH-009F1: normal device authentication using saved key");
+    Console.WriteLine("StillHere — SH-009F1: normal device authentication using saved key");
     var stateFile = Path.Combine(stateDirectory, "sh009-pair.json");
     var protectedKeyFile = Path.Combine(stateDirectory, "sh009-pair-key.dpapi");
     if (!File.Exists(stateFile) || !File.Exists(protectedKeyFile))
@@ -938,7 +1047,7 @@ static async Task<string> DescribeGoogleError(HttpResponseMessage response, para
         message = Regex.Replace(message, @"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "[email redacted]");
         message = Regex.Replace(message, @"[A-Za-z0-9_-]{24,}|\b\d{7,}\b", "[identifier redacted]");
         message = Regex.Replace(message, @"[\r\n\t\x00-\x1F\x7F]+", " ");
-        if (message.Length > 500) message = message[..500] + ".";
+        if (message.Length > 500) message = message[..500] + "…";
         var reasonText = reasons.Count == 0 ? "(none)" : string.Join(", ", reasons.Distinct());
         return $"Google reason: {reasonText}. Message: {message}";
     }
