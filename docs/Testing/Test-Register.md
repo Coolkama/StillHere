@@ -19,7 +19,7 @@ Updated: 28 December 2026
 | SH-012 | [Email delivery with attachments](SH-012-Attachment-Mail.md) | PASS — owner receipt reported, verified attachment, SENT and zero triggers |
 | SH-013 | [Message create/read/update/delete](SH-013-Draft-CRUD.md) | PASS — bounded live synthetic draft CRUD and independent revisions |
 | SH-014 | [Individual and shared group recipients; independent release policies](SH-014-Recipients-Policies.md) | SH-014A live PASS; actual group delivery deferred to end-to-end testing |
-| SH-015 | [Recurring daily monitoring and calendar boundaries](SH-015-Recurring-Monitoring.md) | Live 22/22 calendar PASS; daily creation/listing verified, delete errored but zero triggers observed; recurrence-only probe prepared |
+| SH-015 | [Recurring daily monitoring and calendar boundaries](SH-015-Recurring-Monitoring.md) | PASS — 22/22 calendar checks, daily registration, three accelerated recurring executions and verified zero triggers; actual multi-day firing untested |
 | SH-016 | Durable duplicate-delivery prevention | Not started |
 | SH-017 | Failure recovery, retries and backend health | Not started |
 | SH-018 | Data encryption, key release and privacy | Not started |
@@ -30,7 +30,7 @@ Updated: 28 December 2026
 | SH-023 | Android proof-of-life signals and background operation | Not started |
 | SH-024 | Provisioning upgrades, recovery and uninstallation | Not started |
 
-The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. Resume SH-015; retain isolated SH-009 test backend until cleanup testing (SH-024).
+The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. Resume SH-016; retain isolated SH-009 test backend until cleanup testing (SH-024).
 
 ## UI checkpoint — requirements for later validation
 
