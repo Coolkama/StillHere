@@ -21,7 +21,7 @@ Updated: 28 December 2026
 | SH-014 | [Individual and shared group recipients; independent release policies](SH-014-Recipients-Policies.md) | SH-014A live PASS; actual group delivery deferred to end-to-end testing |
 | SH-015 | [Recurring daily monitoring and calendar boundaries](SH-015-Recurring-Monitoring.md) | PASS — 22/22 calendar checks, daily registration, three accelerated recurring executions and verified zero triggers; actual multi-day firing untested |
 | SH-016 | [Durable duplicate-delivery prevention](SH-016-Durable-Delivery-Ledger.md) | PASS — bounded live synthetic ledger, fresh execution and duplicate/uncertain fencing; real transport reconciliation untested |
-| SH-017 | Failure recovery, retries and backend health | Not started |
+| SH-017 | [Failure recovery, retries and backend health](SH-017-Failure-Recovery.md) | Offline PASS; live bounded synthetic recovery probe pending |
 | SH-018 | Data encryption, key release and privacy | Not started |
 | SH-019 | Quotas, availability and account longevity | Not started |
 | SH-020 | Complete unattended end-to-end simulation | Not started |
