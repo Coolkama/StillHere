@@ -7,12 +7,12 @@ using System.Globalization;
 internal static class DeviceAttachmentClient
 {
     private record Request(string operation, long timestamp, string nonce, string payload, string signature);
-    public static async Task<int> Run(string stateDirectory, bool statusOnly, string? requiredStatus = null, bool drafts = false)
+    public static async Task<int> Run(string stateDirectory, bool statusOnly, string? requiredStatus = null, bool drafts = false, bool recipients = false)
     {
-        Console.WriteLine(drafts ? "StillHere - SH-013: signed synthetic draft CRUD (no Google OAuth)" : "StillHere - SH-011B: signed device attachment test (no Google OAuth)");
-        var recordPath = Path.Combine(stateDirectory, drafts ? "sh013-drafts.json" : "sh011b-device.json");
+        Console.WriteLine(recipients ? "StillHere - SH-014A: signed synthetic recipient and policy test (no Google OAuth)" : drafts ? "StillHere - SH-013: signed synthetic draft CRUD (no Google OAuth)" : "StillHere - SH-011B: signed device attachment test (no Google OAuth)");
+        var recordPath = Path.Combine(stateDirectory, recipients ? "sh014a-recipients.json" : drafts ? "sh013-drafts.json" : "sh011b-device.json");
         var keyPath = Path.Combine(stateDirectory, "sh009-pair-key.dpapi");
-        var attemptPath = Path.Combine(stateDirectory, drafts ? "sh013-drafts-test-attempt.json" : "sh011b-device-test-attempt.json");
+        var attemptPath = Path.Combine(stateDirectory, recipients ? "sh014a-recipients-test-attempt.json" : drafts ? "sh013-drafts-test-attempt.json" : "sh011b-device-test-attempt.json");
         if (!File.Exists(recordPath) || !File.Exists(keyPath)) throw new TestFailure("No recorded device deployment and paired key. Deploy SH-011B first.");
         using var record = JsonDocument.Parse(await File.ReadAllTextAsync(recordPath));
         if (!Uri.TryCreate(record.RootElement.GetProperty("publicUrl").GetString(), UriKind.Absolute, out var url) ||
@@ -52,6 +52,59 @@ internal static class DeviceAttachmentClient
                 if (!x.TryGetProperty("success",out var s) || s.ValueKind!=JsonValueKind.False || !x.TryGetProperty("error",out var e) || e.GetString()!="unauthorized")
                     throw new TestFailure("Invalid or replayed request was not rejected.");
             }
+            if (recipients)
+            {
+                const string alice="alice@example.invalid", bob="bob@example.invalid", charlie="charlie@example.invalid";
+                async Task<JsonElement> Call(string operation, object? payload=null)=>await Send(Sign(operation,JsonSerializer.Serialize(payload??new {})));
+                object Change(string id,int expectedRevision,string[] addresses,int warningDays,int graceDays)=>new {id,expectedRevision,addresses,warningDays,graceDays};
+                void CheckMessage(JsonElement r,string state,string id,int rev,string[] addresses,int warning,int grace,bool confirmed)
+                {
+                    Require(r,state);var m=r.GetProperty("message");
+                    if(m.GetProperty("id").GetString()!=id||m.GetProperty("revision").GetInt32()!=rev||m.GetProperty("kind").GetString()!=(id=="I"?"individual":"group")||m.GetProperty("status").GetString()!="DRAFT"||m.GetProperty("deliveryEnabled").ValueKind!=JsonValueKind.False||m.GetProperty("groupVisibilityConfirmed").GetBoolean()!=confirmed||m.GetProperty("policy").GetProperty("warningDays").GetInt32()!=warning||m.GetProperty("policy").GetProperty("graceDays").GetInt32()!=grace||!m.GetProperty("recipients").EnumerateArray().Select(x=>x.GetProperty("email").GetString()).SequenceEqual(addresses))throw new TestFailure("Saved message metadata not as expected.");
+                }
+                void Preview(JsonElement r,string[] addresses,bool group,int warning,int grace)
+                {
+                    Require(r,"PREVIEW");if(r.GetProperty("deliveryEnabled").ValueKind!=JsonValueKind.False||r.GetProperty("oneSharedEmail").GetBoolean()!=group||!r.GetProperty("to").EnumerateArray().Select(x=>x.GetString()).SequenceEqual(addresses)||r.GetProperty("policy").GetProperty("warningDays").GetInt32()!=warning||r.GetProperty("policy").GetProperty("graceDays").GetInt32()!=grace)throw new TestFailure("Preview was not as expected.");
+                }
+                var signedStatus=Sign("recipient.status");var recipientInitial=await Send(signedStatus);
+                if(statusOnly){if(!Flag(recipientInitial,"success")||!Flag(recipientInitial,"authenticated"))throw new TestFailure("Recipient status not authenticated.");Console.WriteLine("Authenticated recipient status: "+State(recipientInitial));return 0;}
+                if(File.Exists(attemptPath))throw new TestFailure("Recipient test attempt recorded. Use recipients-status; do not retry writes blindly.");
+                Require(recipientInitial,"READY");if(!Flag(recipientInitial,"originalStorageVerified"))throw new TestFailure("Original storage not verified.");
+                Reject(await Send(signedStatus));Reject(await Send(Sign("recipient.status") with {operation="recipient.create"}));foreach(var op in new[]{"recipient.status","recipient.create","recipient.read","recipient.update","recipient.confirm","recipient.preview","recipient.delete"})Reject(await Send(new {operation=op,payload="{}"}));
+                Require(await Call("recipient.create",Change("G",0,[alice,alice.ToUpperInvariant()],7,3)),"INVALID_RECIPIENTS");
+                Require(await Call("recipient.create",Change("I",0,["nobody@example.com"],3,2)),"INVALID_RECIPIENTS");
+                Require(await Call("recipient.create",Change("I",0,[alice],-1,2)),"INVALID_FIXTURE");
+                Require(await Call("recipient.status"),"READY");
+                Console.WriteLine("PASS: unsigned/replayed/tampered requests, case-insensitive duplicate recipient, non-fictional address and invalid policy refused.");
+                Console.Write("Type RECIPIENTROUNDTRIP to create and test only two fictional recipient drafts, then move them to the bin: ");
+                if(!string.Equals(Console.ReadLine()?.Trim(),"RECIPIENTROUNDTRIP",StringComparison.Ordinal)){Console.WriteLine("Cancelled. No data created.");return 0;}
+                await using(var f=new FileStream(attemptPath,FileMode.CreateNew,FileAccess.Write,FileShare.None))await JsonSerializer.SerializeAsync(f,new {startedUtc=DateTimeOffset.UtcNow});
+                CheckMessage(await Call("recipient.create",Change("I",0,[alice.ToUpperInvariant()],3,2)),"CREATED","I",1,[alice],3,2,false);
+                CheckMessage(await Call("recipient.create",Change("G",0,[alice,bob],7,3)),"CREATED","G",1,[alice,bob],7,3,false);
+                Preview(await Call("recipient.preview",new {id="I"}),[alice],false,3,2);
+                Require(await Call("recipient.preview",new {id="G"}),"CONFIRM_VISIBILITY_REQUIRED");
+                Require(await Call("recipient.confirm",new {id="G",expectedRevision=1,confirmed=false}),"INVALID_PAYLOAD");
+                CheckMessage(await Call("recipient.confirm",new {id="G",expectedRevision=1,confirmed=true}),"CONFIRMED","G",2,[alice,bob],7,3,true);
+                Preview(await Call("recipient.preview",new {id="G"}),[alice,bob],true,7,3);
+                Console.WriteLine("PASS: same fictional recipient can belong to two independent drafts; group preview requires explicit To-address visibility confirmation.");
+                CheckMessage(await Call("recipient.update",Change("G",2,[alice,charlie],7,3)),"UPDATED","G",3,[alice,charlie],7,3,false);
+                Require(await Call("recipient.preview",new {id="G"}),"CONFIRM_VISIBILITY_REQUIRED");
+                Require(await Call("recipient.confirm",new {id="G",expectedRevision=2,confirmed=true}),"CONFLICT");
+                CheckMessage(await Call("recipient.confirm",new {id="G",expectedRevision=3,confirmed=true}),"CONFIRMED","G",4,[alice,charlie],7,3,true);
+                CheckMessage(await Call("recipient.update",Change("G",4,[alice,charlie],10,4)),"UPDATED","G",5,[alice,charlie],10,4,true);
+                Preview(await Call("recipient.preview",new {id="G"}),[alice,charlie],true,10,4);
+                CheckMessage(await Call("recipient.read",new {id="I"}),"READ","I",1,[alice],3,2,false);
+                Console.WriteLine("PASS: group recipient change resets confirmation; stale confirmation rejected; revising group policy leaves individual recipient and policy intact.");
+                Require(await Call("recipient.delete",new {id="G",expectedRevision=4}),"CONFLICT");
+                Require(await Call("recipient.delete",new {id="G",expectedRevision=5}),"DELETED");
+                Require(await Call("recipient.read",new {id="G"}),"DELETED");
+                CheckMessage(await Call("recipient.read",new {id="I"}),"READ","I",1,[alice],3,2,false);
+                Require(await Call("recipient.delete",new {id="I",expectedRevision=1}),"DELETED");
+                Require(await Call("recipient.read",new {id="I"}),"DELETED");
+                var status=await Call("recipient.status");Require(status,"PASS");if(!Flag(status,"originalStorageVerified")||status.GetProperty("deliveryEnabled").ValueKind!=JsonValueKind.False)throw new TestFailure("Storage or delivery safety not verified.");
+                Console.WriteLine("PASS: fictional records moved to bin independently; original storage verified; delivery remained disabled.");
+                Console.WriteLine("SH-014A complete: synthetic individual/group metadata and inert policies verified, no email, triggers, real recipients or Google OAuth.");return 0;
+            }
             if (drafts)
             {
                 async Task<JsonElement> DraftCall(string op, string payload = "{}") => await Send(Sign(op, payload));
@@ -70,6 +123,7 @@ internal static class DeviceAttachmentClient
                 if (statusOnly)
                 {
                     if(!Flag(status,"success")||!Flag(status,"authenticated"))throw new TestFailure("Draft status not authenticated.");
+                    if (requiredStatus is not null) Require(status, requiredStatus);
                     Console.WriteLine("Authenticated draft status: " + State(status));
                     if(status.TryGetProperty("items",out var items)&&items.ValueKind==JsonValueKind.Array)
                         foreach(var item in items.EnumerateArray())if(item.TryGetProperty("id",out var id)&&id.GetString() is "A" or "B"&&item.TryGetProperty("state",out var st)&&st.GetString() is "EMPTY" or "ACTIVE" or "TRASHED"&&item.TryGetProperty("revision",out var rev)&&rev.TryGetInt32(out var n)&&n>=0&&n<=2)
