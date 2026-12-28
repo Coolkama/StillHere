@@ -44,7 +44,8 @@ try
     { Console.Write(RecipientAssets.Source); return 0; }
     if (args.Length == 1 && (args[0].Equals("recipients-test", StringComparison.OrdinalIgnoreCase) || args[0].Equals("recipients-status", StringComparison.OrdinalIgnoreCase)))
         return await DeviceAttachmentClient.Run(stateDirectory, args[0].Equals("recipients-status", StringComparison.OrdinalIgnoreCase), recipients: true);
-    bool recipientDeployment = args.Length > 0 && args[0].Equals("recipients-deploy", StringComparison.OrdinalIgnoreCase);
+    bool recipientRecovery = args.Length > 0 && args[0].Equals("recipients-recover", StringComparison.OrdinalIgnoreCase);
+    bool recipientDeployment = recipientRecovery || (args.Length > 0 && args[0].Equals("recipients-deploy", StringComparison.OrdinalIgnoreCase));
     bool draftDeployment = args.Length > 0 && args[0].Equals("drafts-deploy", StringComparison.OrdinalIgnoreCase);
     bool mailAttachment = args.Length > 0 && args[0].Equals("attachment-mail", StringComparison.OrdinalIgnoreCase);
     bool deviceDiagnostic = args.Length > 0 && args[0].Equals("attachment-device-diagnostic-deploy", StringComparison.OrdinalIgnoreCase);
@@ -57,7 +58,8 @@ try
     bool storage = args.Length > 0 && args[0].Equals("storage", StringComparison.OrdinalIgnoreCase);
     bool pair = args.Length > 0 && args[0].Equals("pair", StringComparison.OrdinalIgnoreCase);
     var credentialArgs = deploy || upgrade || runtime || timer || pair || storage || attachment || deviceAttachment || mailAttachment ? args.Skip(1).ToArray() : args;
-    Console.WriteLine(recipientDeployment ? "StillHere - SH-014A: deploy synthetic recipient and policy drafts" :
+    Console.WriteLine(recipientRecovery ? "StillHere - SH-014A: read-only deployment recovery" :
+        recipientDeployment ? "StillHere - SH-014A: deploy synthetic recipient and policy drafts" :
         draftDeployment ? "StillHere - SH-013: deploy signed synthetic draft CRUD" :
         mailAttachment ? "StillHere - SH-012: owner-only one-shot attachment email" :
         deviceDiagnostic ? "StillHere - SH-011B: deploy read-only storage diagnostics" :
@@ -128,7 +130,9 @@ try
         throw new TestFailure("No SH-011B deployment record found.");
     if (recipientDeployment && !File.Exists(Path.Combine(stateDirectory, "sh013-drafts.json"))) throw new TestFailure("Complete SH-013 first.");
     if (draftDeployment && !File.Exists(Path.Combine(stateDirectory, "sh012-mail.json"))) throw new TestFailure("Complete SH-012 first.");
-    if (deviceAttachment && File.Exists(Path.Combine(stateDirectory, recipientDeployment ? "sh014a-recipients-deploy-attempt.json" : draftDeployment ? "sh013-drafts-deploy-attempt.json" : deviceDiagnostic ? "sh011b-diagnostic-deploy-attempt.json" : "sh011b-device-deploy-attempt.json")))
+    if (recipientRecovery && (!File.Exists(Path.Combine(stateDirectory, "sh014a-recipients-deploy-attempt.json")) || File.Exists(Path.Combine(stateDirectory, "sh014a-recipients.json"))))
+        throw new TestFailure("Recovery requires an unrecorded SH-014A deployment attempt. If a record already exists, use recipients-status.");
+    if (deviceAttachment && !recipientRecovery && File.Exists(Path.Combine(stateDirectory, recipientDeployment ? "sh014a-recipients-deploy-attempt.json" : draftDeployment ? "sh013-drafts-deploy-attempt.json" : deviceDiagnostic ? "sh011b-diagnostic-deploy-attempt.json" : "sh011b-device-deploy-attempt.json")))
         throw new TestFailure("A device attachment deployment attempt already exists. Use attachment-device-status if deployment succeeded; otherwise inspect before retrying.");
     if (mailAttachment && !File.Exists(Path.Combine(stateDirectory, "sh011b-device-diagnostic.json")))
         throw new TestFailure("No recorded diagnostic revision. Complete SH-011B first.");
@@ -257,6 +261,9 @@ try
     if (mailAttachment)
         return await PreparePrivateStorage(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state], mailAttachment: true);
+    if (recipientRecovery)
+        return await RecoverRecipientDeployment(http, token, statePath, stateDirectory,
+            [token, clientId, clientSecret, authCode, verifier, state]);
     if (deviceAttachment)
         return await DeployDeviceAttachments(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state], deviceDiagnostic, draftDeployment, recipientDeployment);
@@ -1120,6 +1127,92 @@ static async Task<int> DeployDeviceAttachments(HttpClient http, string token, st
     await PingSavedDevice(stateDirectory);
     Console.WriteLine("PASS: expected public health and saved-key ping accepted. No attachment created by deployment.");
     Console.WriteLine(recipients ? "Run recipients-test in a fresh process with no Google OAuth." : drafts ? "Run drafts-test in a fresh process with no Google OAuth." : diagnostic ? "Run attachment-device-status to obtain the read-only diagnostic report (no Google OAuth)." : "Run attachment-device-test in a new process; no Google OAuth is needed for that command.");
+    return 0;
+}
+
+static async Task<int> RecoverRecipientDeployment(HttpClient http, string token, string statePath, string stateDirectory, string?[] sensitive)
+{
+    // Recovery never creates a version, writes source, alters a deployment or touches Drive files.
+    using var local = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
+    using var previous = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, "sh013-drafts.json")));
+    var old = previous.RootElement;
+    var scriptId = local.RootElement.GetProperty("scriptId").GetString() ?? "";
+    var title = local.RootElement.GetProperty("title").GetString() ?? "";
+    var ownerId = old.GetProperty("ownerDeploymentId").GetString() ?? "";
+    var ownerUrl = old.GetProperty("ownerUrl").GetString() ?? "";
+    var ownerVersion = old.GetProperty("ownerVersion").GetInt32();
+    var publicId = old.GetProperty("publicDeploymentId").GetString() ?? "";
+    var publicUrl = old.GetProperty("publicUrl").GetString() ?? "";
+    var oldPublicVersion = old.GetProperty("publicVersion").GetInt32();
+    if (!Regex.IsMatch(scriptId, @"^[A-Za-z0-9_-]{10,200}$") || !Regex.IsMatch(ownerId, @"^[A-Za-z0-9_-]{10,200}$") ||
+        !Regex.IsMatch(publicId, @"^[A-Za-z0-9_-]{10,200}$") || ownerId == publicId || ownerUrl == publicUrl ||
+        !title.StartsWith("StillHere-Provisioned-Test-", StringComparison.Ordinal) || old.GetProperty("scriptId").GetString() != scriptId ||
+        !GoogleExecUrl(ownerUrl, out _) || !GoogleExecUrl(publicUrl, out var publicUri))
+        throw new TestFailure("Prior local records do not match the expected isolated test project.");
+    var projectUrl = "https://script.googleapis.com/v1/projects/" + Uri.EscapeDataString(scriptId);
+    var ownerDeploymentUrl = projectUrl + "/deployments/" + Uri.EscapeDataString(ownerId);
+    var publicDeploymentUrl = projectUrl + "/deployments/" + Uri.EscapeDataString(publicId);
+    string?[] redactions = [.. sensitive, scriptId, ownerId, ownerUrl, publicId, publicUrl];
+    using var metadata = await GoogleRequest(http, token, HttpMethod.Get, projectUrl, null, "Read isolated project", redactions);
+    if (metadata.RootElement.GetProperty("title").GetString() != title || metadata.RootElement.GetProperty("scriptId").GetString() != scriptId)
+        throw new TestFailure("Project metadata mismatch; no recovery record written.");
+    static string Norm(string s) => s.Replace("\r\n", "\n").Trim();
+    static bool ExactRecipientContent(JsonElement source)
+    {
+        var files = source.GetProperty("files").EnumerateArray().ToArray();
+        if (files.Length != 2) return false;
+        var manifest = files.Where(f => f.GetProperty("name").GetString() == "appsscript" && f.GetProperty("type").GetString() == "JSON").ToArray();
+        var code = files.Where(f => f.GetProperty("name").GetString() == "Code" && f.GetProperty("type").GetString() == "SERVER_JS").ToArray();
+        if (manifest.Length != 1 || code.Length != 1) return false;
+        using var actual = JsonDocument.Parse(manifest[0].GetProperty("source").GetString()!);
+        using var expected = JsonDocument.Parse(RecipientAssets.Manifest);
+        return JsonElement.DeepEquals(actual.RootElement, expected.RootElement) && Norm(code[0].GetProperty("source").GetString()!) == Norm(RecipientAssets.Source);
+    }
+    using var head = await GoogleRequest(http, token, HttpMethod.Get, projectUrl + "/content", null, "Inspect HEAD source", redactions);
+    if (!ExactRecipientContent(head.RootElement)) throw new TestFailure("HEAD is not exactly the expected SH-014A test assets. Inspect before recovery.");
+    Console.WriteLine("PASS: HEAD matches the expected SH-014A source and manifest.");
+    using var owner = await GoogleRequest(http, token, HttpMethod.Get, ownerDeploymentUrl, null, "Inspect owner-only deployment", redactions);
+    var o = owner.RootElement;
+    var observedOwnerVersion = o.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();
+    bool ownerMatches = o.GetProperty("deploymentId").GetString() == ownerId && MatchesEntryPoint(o, ownerUrl, "MYSELF", "USER_ACCESSING");
+    Console.WriteLine($"Private setup: expected version {ownerVersion}, observed {observedOwnerVersion}; same ID/URL/access/execution: {ownerMatches}.");
+    if (!ownerMatches || observedOwnerVersion != ownerVersion) throw new TestFailure("Private deployment does not match the previous record. No changes made.");
+    int publicVersion = 0;
+    for (int i = 0; i < 3; i++)
+    {
+        using var current = await GoogleRequest(http, token, HttpMethod.Get, publicDeploymentUrl, null, "Inspect existing public deployment", redactions);
+        var config = current.RootElement;
+        publicVersion = config.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();
+        bool publicMatches = config.GetProperty("deploymentId").GetString() == publicId && MatchesEntryPoint(config, publicUrl, "ANYONE_ANONYMOUS", "USER_DEPLOYING");
+        Console.WriteLine($"Public deployment: prior version {oldPublicVersion}, observed {publicVersion}; same ID/URL/access/execution: {publicMatches}.");
+        if (!publicMatches) throw new TestFailure("Public deployment configuration or identity differs. No changes made.");
+        if (publicVersion > oldPublicVersion) break;
+        if (i < 2) await Task.Delay(TimeSpan.FromSeconds(3));
+    }
+    if (publicVersion <= oldPublicVersion) throw new TestFailure("Public deployment still points to the previous version. Initial update outcome unresolved; no new version or update attempted.");
+    using var immutable = await GoogleRequest(http, token, HttpMethod.Get, projectUrl + "/content?versionNumber=" + publicVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), null, "Inspect deployed immutable version", redactions);
+    if (!ExactRecipientContent(immutable.RootElement)) throw new TestFailure("Deployed immutable version is not the exact SH-014A source and manifest. No changes made.");
+    Console.WriteLine($"PASS: deployed version {publicVersion} matches exact SH-014A assets.");
+    using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = true, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(60) };
+    bool healthPassed = false;
+    for (int i = 0; i < 3; i++)
+    {
+        using var res = await client.GetAsync(new Uri(publicUri.AbsoluteUri + "?check=" + RandomNumberGenerator.GetHexString(16)));
+        if (res.IsSuccessStatusCode && res.Content.Headers.ContentType?.MediaType == "application/json")
+        {
+            using var json = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+            if (json.RootElement.TryGetProperty("version", out var v) && v.GetString() == "0.0.6") { healthPassed = true; break; }
+        }
+        if (i < 2) await Task.Delay(TimeSpan.FromSeconds(3));
+    }
+    if (!healthPassed) throw new TestFailure("Verified deployment has not returned health 0.0.6 yet. No deployment modified or recovery record written.");
+    await PingSavedDevice(stateDirectory);
+    Console.WriteLine("PASS: public health and saved-key ping on the existing URL.");
+    await using (var record = new FileStream(Path.Combine(stateDirectory, "sh014a-recipients.json"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        await JsonSerializer.SerializeAsync(record, new { scriptId, ownerDeploymentId = ownerId, ownerUrl, ownerVersion, publicDeploymentId = publicId, publicUrl, publicVersion });
+    Console.WriteLine("PASS: recovered verified deployment record locally. No new script version, deployment or Drive write.");
+    await DeviceAttachmentClient.Run(stateDirectory, true, "READY", recipients: true);
+    Console.WriteLine("Run recipients-test in a fresh process when ready. No management OAuth required.");
     return 0;
 }
 
