@@ -14,7 +14,7 @@ Updated: 28 December 2026
 | SH-008 | [Automatic test message release and cancellation](SH-008-Message-Release.md) | Passed (basic simulated lifecycle) |
 | SH-009 | [Personal backend provisioning and OAuth](SH-009-Provisioning-OAuth.md) | Core feasibility demonstrated (B–E3/F1 passed; F cleanup/rollback and distribution remain open) |
 
-| SH-010 | [Private Google Drive file storage and ownership](SH-010-Private-Drive-Storage.md) | Prepared; offline tests passed, live test pending |
+| SH-010 | [Private Google Drive file storage and ownership](SH-010-Private-Drive-Storage.md) | Live creation/ownership/privacy passed; persistence and ping checks pending |
 | SH-011 | Attachment upload, retrieval and deletion | Not started |
 | SH-012 | Email delivery with attachments | Not started |
 | SH-013 | Message create/read/update/delete | Not started |
