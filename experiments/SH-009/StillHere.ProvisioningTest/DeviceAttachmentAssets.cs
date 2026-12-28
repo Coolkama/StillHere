@@ -12,6 +12,65 @@ internal static class DeviceAttachmentAssets
             .Replace("SH011_", "SH011B_").Replace("SH-011-dummy-attachment.bin", "SH-011B-device-attachment.bin").Replace("SH-011A", "SH-011B").Replace("==='SH011'", "==='SH011B'")
         + "\n" + DeviceSource;
 
+    // Diagnostic revision adds only read-only, signed status probes. Keep the exact original source for deployment verification.
+    public static string DiagnosticSource => Source
+        .Replace("version:'0.0.4'", "version:'0.0.4-diagnostic'")
+        .Replace("if(req.operation==='attachment.status')return current;", "if(req.operation==='attachment.status')return current.status==='BLOCKED_STORAGE_NOT_VERIFIED'?Object.assign(current,{storageDiagnostic:storageDiagnostic_(p,email)}):current;")
+        + "\n" + DiagnosticScript;
+
+    public const string DiagnosticScript = """
+        function diagnosticReason_(error) {
+          const text=String(error&&error.message||error||'').toLowerCase();
+          if(text.includes('scope')||text.includes('insufficient authentication'))return 'INSUFFICIENT_SCOPE';
+          if(text.includes('not found')||text.includes('notfound')||text.includes('404'))return 'NOT_FOUND';
+          if(text.includes('not enabled')||text.includes('disabled'))return 'API_DISABLED';
+          if(text.includes('permission')||text.includes('forbidden')||text.includes('access denied')||text.includes('403'))return 'PERMISSION_DENIED';
+          if(text.includes('authoriz')||text.includes('unauthenticat')||text.includes('401'))return 'AUTHORIZATION_REQUIRED';
+          return 'OTHER_ERROR';
+        }
+        function diagnosticMetadata_(f,id,parent,expectedName,expectedType,email) {
+          const owners=f.owners||[];
+          return {idMatches:f.id===id,nameMatches:f.name===expectedName,typeMatches:f.mimeType===expectedType,ownedByMe:f.ownedByMe===true,
+            ownerCount:owners.length,ownerMe:owners.length===1&&owners[0].me===true,ownerEmailAvailable:owners.length===1&&!!owners[0].emailAddress,
+            ownerEmailMatchesSession:owners.length===1&&String(owners[0].emailAddress||'').toLowerCase()===email.toLowerCase(),
+            parentMatches:parent===null?Array.isArray(f.parents)&&f.parents.length===1:Array.isArray(f.parents)&&f.parents.length===1&&f.parents[0]===parent,
+            notTrashed:f.trashed===false};
+        }
+        function diagnosticPermissions_(f) {
+          const ps=f.permissions||[];
+          return {permissionCount:ps.length,onlyOwner:!f.nextPageToken&&ps.length===1&&ps[0].type==='user'&&ps[0].role==='owner'};
+        }
+        function diagnosticRest_(path,parse) {
+          try {
+            const r=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/'+path,{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},followRedirects:false,muteHttpExceptions:true});
+            const code=r.getResponseCode();
+            if(code!==200){let reason='OTHER_ERROR';try{const e=JSON.parse(r.getContentText()).error;reason=diagnosticReason_([e.status,e.message,...(e.errors||[]).map(x=>x.reason),...(e.details||[]).map(x=>x.reason)].join(' '));}catch(ignore){}return {http:code,reason};}
+            return {http:code,...parse(JSON.parse(r.getContentText()))};
+          }catch(error){return {reason:diagnosticReason_(error)};}
+        }
+        function storageDiagnostic_(p,email) {
+          const fId=p.getProperty('SH010_FOLDER_ID'), tId=p.getProperty('SH010_FILE_ID');
+          const report={storageStatus:readStatus_(p,email).status,folderRecorded:!!fId,fileRecorded:!!tId,ownerIdentityAvailable:!!email,storageCreated:p.getProperty('SH010_STATUS')==='CREATED',timerCompleted:p.getProperty('SH009E2_STATUS')==='SENT'};
+          try{const user=Drive.About.get({fields:'user(me,emailAddress)'}).user||{};report.driveAccount={me:user.me===true,emailAvailable:!!user.emailAddress,emailMatchesSession:String(user.emailAddress||'').toLowerCase()===email.toLowerCase()};}
+          catch(error){report.driveAccount={reason:diagnosticReason_(error)};}
+          function probe(id,parent,name,type){
+            if(!id)return {recorded:false};
+            const fields='id,name,mimeType,ownedByMe,owners(me,emailAddress),parents,trashed';
+            const permissionFields='nextPageToken,permissions(type,role)';
+            const r={recorded:true};
+            try{r.advancedMetadata=diagnosticMetadata_(Drive.Files.get(id,{fields}),id,parent,name,type,email);}catch(error){r.advancedMetadata={reason:diagnosticReason_(error)};}
+            try{r.advancedPermissions=diagnosticPermissions_(Drive.Permissions.list(id,{fields:permissionFields,pageSize:100}));}catch(error){r.advancedPermissions={reason:diagnosticReason_(error)};}
+            const file='files/'+encodeURIComponent(id);
+            r.restMetadata=diagnosticRest_(file+'?fields='+encodeURIComponent(fields),f=>diagnosticMetadata_(f,id,parent,name,type,email));
+            r.restPermissions=diagnosticRest_(file+'/permissions?pageSize=100&fields='+encodeURIComponent(permissionFields),diagnosticPermissions_);
+            return r;
+          }
+          report.folder=probe(fId,null,FOLDER_NAME,FOLDER_TYPE);
+          report.file=probe(tId,fId,FILE_NAME,'text/plain');
+          return report;
+        }
+        """;
+
     public const string DeviceSource = """
         // Called only inside the authenticated dispatch and replay-protection lock.
         // Every Drive operation targets the exact test folder or the server-recorded SH-011B file.
