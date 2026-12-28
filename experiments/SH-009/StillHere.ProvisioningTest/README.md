@@ -113,8 +113,28 @@ When READY, click **Upload dummy attachment**, then **Retrieve and verify**. The
 
 Run `node AttachmentAssets.test.cjs` to test the script logic with mocked Google APIs.
 
+### SH-011B - bounded authenticated device attachment round-trip
+
+After the private SH-011A page reports PASS, use:
+
+```powershell
+dotnet run -- attachment-device-deploy
+```
+
+Approve existing management OAuth and type `DEVICE`. The tool verifies the exact SH-011A HEAD and both deployments plus the saved-key ping before updating the original public deployment at its existing URL. The separate private setup stays on its prior version. Runtime scope is the same narrow per-file Drive access, user identity and fixed Drive binary HTTPS request scope already granted for SH-011A. The new public snapshot exposes ping and four strictly HMAC-authenticated operations for **one fixed synthetic 256-byte attachment**, not arbitrary filenames, Drive IDs, real attachments or a generic proxy. Server state and metadata restrict all mutations to the verified dummy file in the recorded SH-010 folder. It explicitly requires the completed SH-011A private test. Health JSON 0.0.4 contains no data. The deploy step does not create an attachment. If runtime authorization fails, inspect before repeating; do not broaden permissions.
+
+In a new process:
+
+```powershell
+dotnet run -- attachment-device-test
+```
+
+No Google OAuth, browser, token, client credentials or cookies are used. The test verifies authenticated status, replay, stale/altered requests, unsigned operations and non-dummy rejection before asking for `ROUNDTRIP`. It then uploads the synthetic bytes, verifies duplicate upload and premature removal are blocked, retrieves and independently compares all 256 bytes, moves only the new dummy file to the bin, verifies retrieval is blocked and confirms durable PASS. A recorded attempt prevents blindly retrying uncertain writes. `dotnet run -- attachment-device-status` is a read-only signed status command and uses no OAuth. No real files, mail or monitoring.
+
+Offline tests: after building, `node DeviceAttachmentAssets.test.cjs` exercises the actual compiled public script against mocked Google services; live runtime execution, network transport and real API behaviour still require confirmation.
+
 No credentials or access tokens are written by this app or logged. The app requests online access only; no refresh token is needed. If the result is ambiguous, check the account dashboard before retrying. For test account cleanup, remove the disposable project in the owner account and only then remove the local state record. Do not delete other projects.
 
 ## Status
 
-SH-009B passed: the user confirmed successful OAuth, successful automated project creation and the created project appearing in their Apps Script account. SH-009C passed: user observed source upload, version 1, deployment, expected anonymous owner execution configuration and valid anonymous health JSON. SH-009D passed: version 2, original deployment ID and URL unchanged, original unauthenticated endpoint returned version 0.0.2. SH-009E1 passed: user consented to script runtime permissions in the owner-only web app and received successful identity, mail quota and trigger-access checks with zero triggers. SH-009E2 passed: owner scheduled one test trigger via the private page, closed it, confirmed inbox delivery, then reopened it and observed `SENT`, `testTriggers: 0`. SH-009E3 passed: private pairing succeeded, local DPAPI protection succeeded, the original public URL accepted a correctly signed ping and rejected identical replay, payload/nonce tampering and missing authentication. SH-009F1 passed: a new process used the saved DPAPI-protected key and accepted authenticated ping without OAuth. SH-010 live file/folder creation, ownership and owner-only permissions passed; SH-011A prepared, remaining live checks pending. Windows is an initial management API test platform; Android OAuth integration remains separate.
+SH-009B passed: the user confirmed successful OAuth, successful automated project creation and the created project appearing in their Apps Script account. SH-009C passed: user observed source upload, version 1, deployment, expected anonymous owner execution configuration and valid anonymous health JSON. SH-009D passed: version 2, original deployment ID and URL unchanged, original unauthenticated endpoint returned version 0.0.2. SH-009E1 passed: user consented to script runtime permissions in the owner-only web app and received successful identity, mail quota and trigger-access checks with zero triggers. SH-009E2 passed: owner scheduled one test trigger via the private page, closed it, confirmed inbox delivery, then reopened it and observed `SENT`, `testTriggers: 0`. SH-009E3 passed: private pairing succeeded, local DPAPI protection succeeded, the original public URL accepted a correctly signed ping and rejected identical replay, payload/nonce tampering and missing authentication. SH-009F1 passed: a new process used the saved DPAPI-protected key and accepted authenticated ping without OAuth. SH-010 live file/folder creation, ownership and owner-only permissions passed; SH-011A live private binary upload, device/browser comparison, bin removal and post-removal retrieval block passed; SH-011B prepared, live test pending. Windows is an initial management API test platform; Android OAuth integration remains separate.
