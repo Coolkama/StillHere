@@ -1,6 +1,6 @@
 # SH-013 — Private message draft create/read/update/delete
 
-**Status (28 December 2026): prepared; live trial pending.** SH-012 owner-only Drive-backed attachment send completed and final status SENT, zero triggers.
+**Status (28 December 2026): live PASS against the bounded synthetic draft acceptance criteria.** SH-012 owner-only Drive-backed attachment send completed and final status SENT, zero triggers.
 
 ## Boundaries
 
@@ -19,4 +19,4 @@ Use the existing isolated project, per-file Drive + identity + fixed-origin HTTP
 
 - .NET 9 build PASS (zero errors and warnings).
 - `node DraftAssets.test.cjs` PASS: seven scenarios using compiled public script against mocked Google services — valid independent round trip, authentication/invalid requests, conflicts, ambiguous create/update, unexpected sharing, wrong target, corrupted content, missing prerequisites. Five earlier offline suites also passed.
-- Live private file creation, exact Drive reads/updates, conflicts, deletion and fresh device authentication pending.
+- Live deployment PASS: original public URL reused; private setup unchanged; paired-key ping before/after, expected health. Fresh-process signed test PASS: authenticated empty storage, unsigned/replayed/altered/invalid draft requests rejected; two independent private drafts created/read/listed with duplicate blocked; new revision saved, stale update/removal rejected, B unchanged; both test drafts moved to bin, active list empty, retrieval blocked, original storage preserved. No management OAuth used by the device test. No mail/monitoring or real message content.
