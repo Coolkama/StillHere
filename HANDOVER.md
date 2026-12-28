@@ -3,7 +3,7 @@
 **Updated:** 28 December 2026 (Europe/London)  
 **Repository:** https://github.com/Coolkama/StillHere (public, main branch)  
 **Status:** Core user-owned backend provisioning feasibility demonstrated; SH-001–008 basic tests and SH-009B–E3/F1 passed. Responsive standalone UI v7 and working branding approved for development reference; neither is a production app. Remaining backend safeguards, storage, group delivery and native contact access are open.  
-**Next:** SH-010 — private Google Drive storage and ownership.
+**Next:** SH-010 — private Google Drive storage and ownership. The [SH-010 test](docs/Testing/SH-010-Private-Drive-Storage.md) is now implemented and passes offline tests; run the provisioning utility with `-- storage` for the live owner-only Drive check. The original public ping deployment must remain unchanged. Actual Drive ownership and sharing verification is pending.
 
 ## UI and product-design checkpoint — 28 December 2026
 
