@@ -7,12 +7,12 @@ using System.Globalization;
 internal static class DeviceAttachmentClient
 {
     private record Request(string operation, long timestamp, string nonce, string payload, string signature);
-    public static async Task<int> Run(string stateDirectory, bool statusOnly, string? requiredStatus = null)
+    public static async Task<int> Run(string stateDirectory, bool statusOnly, string? requiredStatus = null, bool drafts = false)
     {
-        Console.WriteLine("StillHere - SH-011B: signed device attachment test (no Google OAuth)");
-        var recordPath = Path.Combine(stateDirectory, "sh011b-device.json");
+        Console.WriteLine(drafts ? "StillHere - SH-013: signed synthetic draft CRUD (no Google OAuth)" : "StillHere - SH-011B: signed device attachment test (no Google OAuth)");
+        var recordPath = Path.Combine(stateDirectory, drafts ? "sh013-drafts.json" : "sh011b-device.json");
         var keyPath = Path.Combine(stateDirectory, "sh009-pair-key.dpapi");
-        var attemptPath = Path.Combine(stateDirectory, "sh011b-device-test-attempt.json");
+        var attemptPath = Path.Combine(stateDirectory, drafts ? "sh013-drafts-test-attempt.json" : "sh011b-device-test-attempt.json");
         if (!File.Exists(recordPath) || !File.Exists(keyPath)) throw new TestFailure("No recorded device deployment and paired key. Deploy SH-011B first.");
         using var record = JsonDocument.Parse(await File.ReadAllTextAsync(recordPath));
         if (!Uri.TryCreate(record.RootElement.GetProperty("publicUrl").GetString(), UriKind.Absolute, out var url) ||
@@ -51,6 +51,69 @@ internal static class DeviceAttachmentClient
             {
                 if (!x.TryGetProperty("success",out var s) || s.ValueKind!=JsonValueKind.False || !x.TryGetProperty("error",out var e) || e.GetString()!="unauthorized")
                     throw new TestFailure("Invalid or replayed request was not rejected.");
+            }
+            if (drafts)
+            {
+                async Task<JsonElement> DraftCall(string op, string payload = "{}") => await Send(Sign(op, payload));
+                string Payload(string id, int revision) => JsonSerializer.Serialize(new { id, expectedRevision = revision - 1, subject = $"StillHere dummy draft {id} v{revision}", body = $"Synthetic test content {id} revision {revision}." });
+                string Id(string id) => JsonSerializer.Serialize(new { id });
+                string Delete(string id, int revision) => JsonSerializer.Serialize(new { id, expectedRevision = revision });
+                void CheckDraft(JsonElement result, string expectedStatus, string id, int rev)
+                {
+                    Require(result, expectedStatus);
+                    var d = result.GetProperty("draft");
+                    if (d.GetProperty("id").GetString()!=id || d.GetProperty("revision").GetInt32()!=rev || d.GetProperty("subject").GetString()!=$"StillHere dummy draft {id} v{rev}" || d.GetProperty("body").GetString()!=$"Synthetic test content {id} revision {rev}." || d.GetProperty("status").GetString()!="DRAFT")
+                        throw new TestFailure("Draft content, ID or revision did not match. Stop; no automatic retry.");
+                }
+                var signedStatus = Sign("draft.status");
+                var status = await Send(signedStatus);
+                if (statusOnly)
+                {
+                    if(!Flag(status,"success")||!Flag(status,"authenticated"))throw new TestFailure("Draft status not authenticated.");
+                    Console.WriteLine("Authenticated draft status: " + State(status));
+                    if(status.TryGetProperty("items",out var items)&&items.ValueKind==JsonValueKind.Array)
+                        foreach(var item in items.EnumerateArray())if(item.TryGetProperty("id",out var id)&&id.GetString() is "A" or "B"&&item.TryGetProperty("state",out var st)&&st.GetString() is "EMPTY" or "ACTIVE" or "TRASHED"&&item.TryGetProperty("revision",out var rev)&&rev.TryGetInt32(out var n)&&n>=0&&n<=2)
+                            Console.WriteLine($"Draft {id.GetString()}: {st.GetString()}, revision {n}");
+                    return 0;
+                }
+                if(File.Exists(attemptPath))throw new TestFailure("A draft test attempt is recorded. Use drafts-status; do not retry writes blindly.");
+                Require(status,"READY");
+                if(!Flag(status,"originalStorageVerified"))throw new TestFailure("Original storage not verified.");
+                Reject(await Send(signedStatus));
+                Reject(await Send(Sign("draft.status") with { operation="draft.create" }));
+                foreach(var op in new[]{"draft.status","draft.list","draft.create","draft.read","draft.update","draft.delete"})Reject(await Send(new {operation=op,payload="{}"}));
+                Require(await DraftCall("draft.create",JsonSerializer.Serialize(new {id="X",subject="test",body="test",expectedRevision=0})),"INVALID_PAYLOAD");
+                Require(await DraftCall("draft.create",JsonSerializer.Serialize(new {id="A",subject="invalid",body="test",expectedRevision=0})),"INVALID_PAYLOAD");
+                Require(await DraftCall("draft.read",Id("A")),"NOT_FOUND");
+                var empty=await DraftCall("draft.list");Require(empty,"OK");if(empty.GetProperty("items").GetArrayLength()!=0)throw new TestFailure("Draft list not empty.");
+                Console.WriteLine("PASS: authenticated empty storage; unsigned, replayed, altered and invalid draft requests rejected.");
+                Console.Write("Type DRAFTROUNDTRIP to create, update, read and move only two synthetic drafts to the bin: ");
+                if(!string.Equals(Console.ReadLine()?.Trim(),"DRAFTROUNDTRIP",StringComparison.Ordinal)){Console.WriteLine("Cancelled; no drafts created.");return 0;}
+                await using(var f=new FileStream(attemptPath,FileMode.CreateNew,FileAccess.Write,FileShare.None))await JsonSerializer.SerializeAsync(f,new {startedUtc=DateTimeOffset.UtcNow});
+                CheckDraft(await DraftCall("draft.create",Payload("A",1)),"CREATED","A",1);
+                CheckDraft(await DraftCall("draft.create",Payload("B",1)),"CREATED","B",1);
+                Require(await DraftCall("draft.create",Payload("A",1)),"ALREADY_EXISTS");
+                CheckDraft(await DraftCall("draft.read",Id("A")),"READ","A",1);
+                CheckDraft(await DraftCall("draft.read",Id("B")),"READ","B",1);
+                var list=await DraftCall("draft.list");Require(list,"OK");if(list.GetProperty("items").GetArrayLength()!=2)throw new TestFailure("Expected exactly two independent drafts.");
+                Console.WriteLine("PASS: two independent private drafts created, read and listed; duplicate creation blocked.");
+                CheckDraft(await DraftCall("draft.update",Payload("A",2)),"UPDATED","A",2);
+                Require(await DraftCall("draft.update",Payload("A",2)),"CONFLICT");
+                Require(await DraftCall("draft.delete",Delete("A",1)),"CONFLICT");
+                CheckDraft(await DraftCall("draft.read",Id("A")),"READ","A",2);
+                CheckDraft(await DraftCall("draft.read",Id("B")),"READ","B",1);
+                Console.WriteLine("PASS: saved revision update; stale revision update/removal blocked, second draft unchanged.");
+                Require(await DraftCall("draft.delete",Delete("A",2)),"DELETED");
+                Require(await DraftCall("draft.read",Id("A")),"DELETED");
+                CheckDraft(await DraftCall("draft.read",Id("B")),"READ","B",1);
+                list=await DraftCall("draft.list");Require(list,"OK");if(list.GetProperty("items").GetArrayLength()!=1||list.GetProperty("items")[0].GetProperty("id").GetString()!="B")throw new TestFailure("Unexpected surviving draft.");
+                Require(await DraftCall("draft.delete",Delete("B",1)),"DELETED");
+                Require(await DraftCall("draft.read",Id("B")),"DELETED");
+                list=await DraftCall("draft.list");Require(list,"OK");if(list.GetProperty("items").GetArrayLength()!=0)throw new TestFailure("Drafts not removed from active list.");
+                var final=await DraftCall("draft.status");Require(final,"PASS");if(!Flag(final,"originalStorageVerified"))throw new TestFailure("Original storage not verified.");
+                Console.WriteLine("PASS: only the two synthetic drafts moved to bin, removed from active list, retrieval blocked, original storage preserved.");
+                Console.WriteLine("SH-013 complete: authenticated device draft CRUD, no Google OAuth or mail/monitoring.");
+                return 0;
             }
             var request = Sign("attachment.status");
             var initial = await Send(request);
