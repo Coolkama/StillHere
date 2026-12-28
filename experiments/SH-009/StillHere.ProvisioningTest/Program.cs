@@ -44,10 +44,13 @@ try
     { Console.Write(RecipientAssets.Source); return 0; }
     if (args.Length == 1 && args[0].Equals("dump-monitoring-test-source", StringComparison.OrdinalIgnoreCase))
     { Console.Write(MonitoringAssets.Source); return 0; }
+    if (args.Length == 1 && args[0].Equals("dump-monitoring-diagnostic-source", StringComparison.OrdinalIgnoreCase))
+    { Console.Write(MonitoringDiagnosticAssets.Source); return 0; }
     if (args.Length == 1 && (args[0].Equals("recipients-test", StringComparison.OrdinalIgnoreCase) || args[0].Equals("recipients-status", StringComparison.OrdinalIgnoreCase)))
         return await DeviceAttachmentClient.Run(stateDirectory, args[0].Equals("recipients-status", StringComparison.OrdinalIgnoreCase), recipients: true);
     bool recipientRecovery = args.Length > 0 && args[0].Equals("recipients-recover", StringComparison.OrdinalIgnoreCase);
-    bool monitoring = args.Length > 0 && args[0].Equals("monitoring-deploy", StringComparison.OrdinalIgnoreCase);
+    bool monitoringDiagnostic = args.Length > 0 && args[0].Equals("monitoring-diagnostic-deploy", StringComparison.OrdinalIgnoreCase);
+    bool monitoring = monitoringDiagnostic || (args.Length > 0 && args[0].Equals("monitoring-deploy", StringComparison.OrdinalIgnoreCase));
     bool recipientDeployment = recipientRecovery || (args.Length > 0 && args[0].Equals("recipients-deploy", StringComparison.OrdinalIgnoreCase));
     bool draftDeployment = args.Length > 0 && args[0].Equals("drafts-deploy", StringComparison.OrdinalIgnoreCase);
     bool mailAttachment = args.Length > 0 && args[0].Equals("attachment-mail", StringComparison.OrdinalIgnoreCase);
@@ -61,7 +64,7 @@ try
     bool storage = args.Length > 0 && args[0].Equals("storage", StringComparison.OrdinalIgnoreCase);
     bool pair = args.Length > 0 && args[0].Equals("pair", StringComparison.OrdinalIgnoreCase);
     var credentialArgs = deploy || upgrade || runtime || timer || pair || storage || attachment || deviceAttachment || mailAttachment || monitoring ? args.Skip(1).ToArray() : args;
-    Console.WriteLine(monitoring ? "StillHere - SH-015: private calendar and bounded recurring timer test" : recipientRecovery ? "StillHere - SH-014A: read-only deployment recovery" :
+    Console.WriteLine(monitoringDiagnostic ? "StillHere - SH-015: owner-only trigger failure diagnostics" : monitoring ? "StillHere - SH-015: private calendar and bounded recurring timer test" : recipientRecovery ? "StillHere - SH-014A: read-only deployment recovery" :
         recipientDeployment ? "StillHere - SH-014A: deploy synthetic recipient and policy drafts" :
         draftDeployment ? "StillHere - SH-013: deploy signed synthetic draft CRUD" :
         mailAttachment ? "StillHere - SH-012: owner-only one-shot attachment email" :
@@ -83,9 +86,10 @@ try
     if ((deploy || upgrade || runtime || timer || pair || storage || attachment || deviceAttachment || mailAttachment || monitoring) && !File.Exists(statePath))
         throw new TestFailure("No locally recorded SH-009B project. Run the create test first.");
     if (monitoring && !File.Exists(Path.Combine(stateDirectory, "sh014a-recipients.json"))) throw new TestFailure("Complete SH-014A first.");
-    if (monitoring && File.Exists(Path.Combine(stateDirectory, "sh015-monitoring.json")))
+    if (monitoringDiagnostic && !File.Exists(Path.Combine(stateDirectory, "sh015-monitoring.json"))) throw new TestFailure("No original SH-015 deployment record; inspect before recovery.");
+    if (monitoring && File.Exists(Path.Combine(stateDirectory, monitoringDiagnostic ? "sh015-monitoring-diagnostic.json" : "sh015-monitoring.json")))
     {
-        using var recorded = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, "sh015-monitoring.json")));
+        using var recorded = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, monitoringDiagnostic ? "sh015-monitoring-diagnostic.json" : "sh015-monitoring.json")));
         if (!GoogleExecUrl(recorded.RootElement.GetProperty("ownerUrl").GetString(), out var uri)) throw new TestFailure("Invalid recorded owner-only endpoint.");
         Console.WriteLine("Opening recorded SH-015 setup page; no management OAuth or deployment change.");
         Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
@@ -278,7 +282,7 @@ try
             [token, clientId, clientSecret, authCode, verifier, state]);
     if (monitoring)
         return await PrepareMonitoringProbe(http, token, statePath, stateDirectory,
-            [token, clientId, clientSecret, authCode, verifier, state]);
+            [token, clientId, clientSecret, authCode, verifier, state], monitoringDiagnostic);
     if (deviceAttachment)
         return await DeployDeviceAttachments(http, token, statePath, stateDirectory,
             [token, clientId, clientSecret, authCode, verifier, state], deviceDiagnostic, draftDeployment, recipientDeployment);
@@ -1231,12 +1235,16 @@ static async Task<int> RecoverRecipientDeployment(HttpClient http, string token,
     return 0;
 }
 
-static async Task<int> PrepareMonitoringProbe(HttpClient http, string token, string statePath, string stateDirectory, string?[] sensitive)
+static async Task<int> PrepareMonitoringProbe(HttpClient http, string token, string statePath, string stateDirectory, string?[] sensitive, bool diagnostic = false)
 {
-    var attemptPath = Path.Combine(stateDirectory, "sh015-monitoring-attempt.json");
+    var prefix = diagnostic ? "sh015-monitoring-diagnostic" : "sh015-monitoring";
+    var attemptPath = Path.Combine(stateDirectory, prefix + "-attempt.json");
     bool recovering = File.Exists(attemptPath);
     using var local = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
-    using var prior = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, "sh014a-recipients.json")));
+    using var prior = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(stateDirectory, diagnostic ? "sh015-monitoring.json" : "sh014a-recipients.json")));
+    var targetManifest = diagnostic ? MonitoringDiagnosticAssets.Manifest : MonitoringAssets.Manifest;
+    var targetSource = diagnostic ? MonitoringDiagnosticAssets.Source : MonitoringAssets.Source;
+    var targetHtml = diagnostic ? MonitoringDiagnosticAssets.Html : MonitoringAssets.Html;
     var r = prior.RootElement;
     var title = local.RootElement.GetProperty("title").GetString() ?? "";
     var scriptId = local.RootElement.GetProperty("scriptId").GetString() ?? "";
@@ -1293,21 +1301,22 @@ static async Task<int> PrepareMonitoringProbe(HttpClient http, string token, str
     if (recovering)
     {
         Console.WriteLine("Existing attempt detected: GET-only recovery; no new upload, version or deployment update.");
-        if(observed<=priorOwnerVersion||!Exact(head.RootElement,MonitoringAssets.Manifest,MonitoringAssets.Source,MonitoringAssets.Html))throw new TestFailure("Attempt unresolved; HEAD or private version is not the expected SH-015 stage. Stop and inspect.");
+        if(observed<=priorOwnerVersion||!Exact(head.RootElement,targetManifest,targetSource,targetHtml))throw new TestFailure("Attempt unresolved; HEAD or private version is not the expected SH-015 stage. Stop and inspect.");
         expected=observed;
     }
     else
     {
-        if(observed!=priorOwnerVersion||!Exact(head.RootElement,RecipientAssets.Manifest,RecipientAssets.Source))throw new TestFailure("Previous private version or HEAD differs; refusing to overwrite.");
-        using var immutable=await GoogleRequest(http,token,HttpMethod.Get,projectUrl+"/content?versionNumber="+priorOwnerVersion,null,"Verify original private attachment mail version",redactions);
-        if(!Exact(immutable.RootElement,MailAttachmentAssets.Manifest,MailAttachmentAssets.Source,MailAttachmentAssets.Html))throw new TestFailure("Unexpected previous owner-only source.");
-        Console.WriteLine("PASS: exact SH-014A public deployment, signed PASS, private SH-012 version and current HEAD verified.");
-        Console.WriteLine("This updates only the owner-only page. No mail or Drive scope is requested by the new private code. Deployment itself creates no triggers. An explicit owner click will test daily registration and three accelerated minute ticks, then remove the test triggers.");
-        Console.Write("Type MONITORING to deploy this isolated test (anything else cancels): ");
-        if(Console.ReadLine()?.Trim()!="MONITORING"){Console.WriteLine("Cancelled. No changes made.");return 0;}
+        if(observed!=priorOwnerVersion||!(diagnostic?Exact(head.RootElement,MonitoringAssets.Manifest,MonitoringAssets.Source,MonitoringAssets.Html):Exact(head.RootElement,RecipientAssets.Manifest,RecipientAssets.Source)))throw new TestFailure("Previous private version or HEAD differs; refusing to overwrite.");
+        using var immutable=await GoogleRequest(http,token,HttpMethod.Get,projectUrl+"/content?versionNumber="+priorOwnerVersion,null,"Verify original private version",redactions);
+        if(!(diagnostic?Exact(immutable.RootElement,MonitoringAssets.Manifest,MonitoringAssets.Source,MonitoringAssets.Html):Exact(immutable.RootElement,MailAttachmentAssets.Manifest,MailAttachmentAssets.Source,MailAttachmentAssets.Html)))throw new TestFailure("Unexpected previous owner-only source.");
+        Console.WriteLine("PASS: exact SH-014A public deployment, signed PASS, previous private version and current HEAD verified.");
+        Console.WriteLine(diagnostic?"This updates only the owner-only page and adds phase/error diagnostics and bounded trigger-list polling. The prior failed run stays intact. A new isolated attempt is allowed only with zero triggers and zero previous ticks. Confirm your last SH-015 status shows zero triggers before proceeding.":"This updates only the owner-only page. No mail or Drive scope is requested by the new private code. Deployment itself creates no triggers. An explicit owner click will test daily registration and three accelerated minute ticks, then remove the test triggers.");
+        var confirmation=diagnostic?"MONITORDIAG":"MONITORING";
+        Console.Write($"Type {confirmation} to deploy this isolated test (anything else cancels): ");
+        if(Console.ReadLine()?.Trim()!=confirmation){Console.WriteLine("Cancelled. No changes made.");return 0;}
         await using(var attempt=new FileStream(attemptPath,FileMode.CreateNew,FileAccess.Write,FileShare.None))await JsonSerializer.SerializeAsync(attempt,new{title,startedUtc=DateTimeOffset.UtcNow});
-        using var upload=await GoogleRequest(http,token,HttpMethod.Put,projectUrl+"/content",new{files=new[]{new{name="appsscript",type="JSON",source=MonitoringAssets.Manifest},new{name="Code",type="SERVER_JS",source=MonitoringAssets.Source},new{name="Setup",type="HTML",source=MonitoringAssets.Html}}},"Upload private SH-015 probe",redactions);
-        using var ver=await GoogleRequest(http,token,HttpMethod.Post,projectUrl+"/versions",new{description="SH-015 inert calendar and recurring timer probe"},"Create private SH-015 version",redactions);
+        using var upload=await GoogleRequest(http,token,HttpMethod.Put,projectUrl+"/content",new{files=new[]{new{name="appsscript",type="JSON",source=targetManifest},new{name="Code",type="SERVER_JS",source=targetSource},new{name="Setup",type="HTML",source=targetHtml}}},"Upload private SH-015 probe",redactions);
+        using var ver=await GoogleRequest(http,token,HttpMethod.Post,projectUrl+"/versions",new{description=diagnostic?"SH-015 trigger diagnostics":"SH-015 inert calendar and recurring timer probe"},"Create private SH-015 version",redactions);
         expected=ver.RootElement.GetProperty("versionNumber").GetInt32();
         using var update=await GoogleRequest(http,token,HttpMethod.Put,ownerEndpoint,new{deploymentConfig=new{scriptId,versionNumber=expected,manifestFileName="appsscript",description="SH-015 owner-only recurring timer test"}},"Update original owner-only deployment",redactions);
         // Google can temporarily report the old version. Retry only reads, never writes.
@@ -1318,14 +1327,14 @@ static async Task<int> PrepareMonitoringProbe(HttpClient http, string token, str
             if(observed!=priorOwnerVersion)throw new TestFailure("Unexpected private deployment version. Stop and inspect.");
             if(i<4)await Task.Delay(TimeSpan.FromSeconds(3));
         }
-        if(observed!=expected)throw new TestFailure("Private version verification delayed. Rerun monitoring-deploy to attempt GET-only recovery; do not manually redeploy.");
+        if(observed!=expected)throw new TestFailure("Private version verification delayed. Rerun the same command to attempt GET-only recovery; do not manually redeploy.");
     }
     using var deployed=await GoogleRequest(http,token,HttpMethod.Get,projectUrl+"/content?versionNumber="+expected,null,"Verify immutable private SH-015 source",redactions);
-    if(!Exact(deployed.RootElement,MonitoringAssets.Manifest,MonitoringAssets.Source,MonitoringAssets.Html))throw new TestFailure("Private version assets differ; no success record written.");
+    if(!Exact(deployed.RootElement,targetManifest,targetSource,targetHtml))throw new TestFailure("Private version assets differ; no success record written.");
     using var finalHead=await GoogleRequest(http,token,HttpMethod.Get,projectUrl+"/content",null,"Verify SH-015 HEAD",redactions);
-    if(!Exact(finalHead.RootElement,MonitoringAssets.Manifest,MonitoringAssets.Source,MonitoringAssets.Html))throw new TestFailure("HEAD differs; safe trigger execution cannot be verified.");
+    if(!Exact(finalHead.RootElement,targetManifest,targetSource,targetHtml))throw new TestFailure("HEAD differs; safe trigger execution cannot be verified.");
     await VerifyPublic();
-    await using(var record=new FileStream(Path.Combine(stateDirectory,"sh015-monitoring.json"),FileMode.CreateNew,FileAccess.Write,FileShare.None))await JsonSerializer.SerializeAsync(record,new{scriptId,ownerDeploymentId=ownerId,ownerUrl,ownerVersion=expected,publicDeploymentId=publicId,publicUrl,publicVersion});
+    await using(var record=new FileStream(Path.Combine(stateDirectory,prefix+".json"),FileMode.CreateNew,FileAccess.Write,FileShare.None))await JsonSerializer.SerializeAsync(record,new{scriptId,ownerDeploymentId=ownerId,ownerUrl,ownerVersion=expected,publicDeploymentId=publicId,publicUrl,publicVersion});
     Console.WriteLine($"PASS: owner-only probe version {expected} verified; original public deployment version {publicVersion} unchanged.");
     Console.WriteLine("Open the private page in the test Google account. Start only when READY and all calendar tests pass. Do not edit/redeploy HEAD until PASS with zero triggers or cancellation verified. Report only the status JSON.");
     Process.Start(new ProcessStartInfo(ownerUri.AbsoluteUri){UseShellExecute=true});
