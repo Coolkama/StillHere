@@ -19,7 +19,7 @@ Updated: 28 December 2026
 | SH-012 | [Email delivery with attachments](SH-012-Attachment-Mail.md) | PASS — owner receipt reported, verified attachment, SENT and zero triggers |
 | SH-013 | [Message create/read/update/delete](SH-013-Draft-CRUD.md) | PASS — bounded live synthetic draft CRUD and independent revisions |
 | SH-014 | [Individual and shared group recipients; independent release policies](SH-014-Recipients-Policies.md) | SH-014A live PASS; actual group delivery deferred to end-to-end testing |
-| SH-015 | [Recurring daily monitoring and calendar boundaries](SH-015-Recurring-Monitoring.md) | Offline PASS; bounded live owner-only calendar/recurrence probe pending |
+| SH-015 | [Recurring daily monitoring and calendar boundaries](SH-015-Recurring-Monitoring.md) | Live 22/22 calendar PASS; daily registration failed, zero triggers/ticks; diagnostic prepared |
 | SH-016 | Durable duplicate-delivery prevention | Not started |
 | SH-017 | Failure recovery, retries and backend health | Not started |
 | SH-018 | Data encryption, key release and privacy | Not started |
