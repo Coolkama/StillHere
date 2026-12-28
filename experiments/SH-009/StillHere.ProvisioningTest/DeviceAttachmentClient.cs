@@ -7,7 +7,7 @@ using System.Globalization;
 internal static class DeviceAttachmentClient
 {
     private record Request(string operation, long timestamp, string nonce, string payload, string signature);
-    public static async Task<int> Run(string stateDirectory, bool statusOnly)
+    public static async Task<int> Run(string stateDirectory, bool statusOnly, string? requiredStatus = null)
     {
         Console.WriteLine("StillHere - SH-011B: signed device attachment test (no Google OAuth)");
         var recordPath = Path.Combine(stateDirectory, "sh011b-device.json");
@@ -57,6 +57,7 @@ internal static class DeviceAttachmentClient
             if (statusOnly)
             {
                 if (!Flag(initial,"success") || !Flag(initial,"authenticated")) throw new TestFailure("Status request not authenticated.");
+                if (requiredStatus is not null) Require(initial, requiredStatus);
                 Console.WriteLine("Authenticated status: " + State(initial));
                 foreach (var f in new[] { "originalStorageVerified", "attachmentPrivate", "serverBytesMatch", "attachmentTrashed", "retrievalBlockedAfterRemoval" })
                     if (initial.TryGetProperty(f,out var v) && (v.ValueKind is JsonValueKind.True or JsonValueKind.False)) Console.WriteLine($"{f}: {v.GetBoolean()}");
