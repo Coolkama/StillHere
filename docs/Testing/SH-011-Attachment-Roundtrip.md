@@ -1,6 +1,6 @@
 # SH-011 — Attachment upload, retrieval and deletion
 
-**Status (28 December 2026): SH-011A live private attachment test PASS. SH-011B public deployment and device ping passed; first authenticated storage status failed closed. Read-only diagnostic revision live; root cause identified: original SH-010 text file is trashed.** SH-010 live folder/file ownership and privacy passed; this test rechecks it and performs independent signed ping before and after private deployment update.
+**Status (28 December 2026): SH-011A and SH-011B live PASS against their bounded prototype acceptance criteria.** Device-only attachment handling succeeded after the original SH-010 test file was restored from the Bin. Full production attachment handling, large files, revocation, recovery and security review remain separate.
 
 ## SH-011A: owner-only binary round trip
 
@@ -58,3 +58,5 @@ Diagnostic build PASS (zero errors/warnings). Actual compiled source passed four
 - Recovery: restore ONLY `SH-010-test.txt` from the owner's Google Drive Bin (do not restore either SH-011 dummy attachment). Re-run read-only signed `attachment-device-status` until READY; then repeat `attachment-device-test`. No new OAuth or deployment is needed for these commands. If the original file cannot be restored, do not create a replacement manually because the stored file ID must match. No SH-011B upload occurred before the initial block.
 
 - Recovery confirmed: fresh-process `attachment-device-status` returned `Authenticated status: READY` and `originalStorageVerified: True` after the requested restore. Same endpoint and per-file permission; no new management OAuth. Live signed round-trip can now proceed.
+
+- **Final SH-011B live PASS**: user reported signed read-only status accepted; replay, stale timestamps, altered operation/payload, unsigned requests and non-dummy data rejected before upload; private 256-byte upload with duplicate/premature removal blocked; all bytes retrieved and independently matched on the device; dummy moved to bin and retrieval blocked; original storage intact and durable PASS returned. Fresh process used only paired key, no Google OAuth, client credentials, browser or cookies. No actual personal data. Diagnostic deployment health-version warning remains a separate read-only recheck; successful signed diagnostic and round-trip confirm live code path.
