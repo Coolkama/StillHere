@@ -1,4 +1,4 @@
-# SH-009B/C/D/E1/E2/E3/F1 - C# provisioning experiment
+# SH-009B/C/D/E1/E2/E3/F1 — C# provisioning experiment
 
 This local .NET 9 console utility uses ASP.NET Core only for the ephemeral loopback OAuth callback. No NuGet packages, developer server, service account or paid infrastructure.
 
@@ -23,7 +23,7 @@ When asked, provide the path to the credentials JSON (not the contents). Approve
 
 Verify that an Apps Script project with the generated title appears in the account's Apps Script dashboard. SH-009B creates the blank project only. The private project ID and title are recorded locally in `%LOCALAPPDATA%\StillHere\ProvisioningTest\sh009-state.json`; the program refuses to create another project while that file exists. Do not put that file in Git or paste its contents into a chat.
 
-### SH-009C - upload and deploy
+### SH-009C — upload and deploy
 
 After SH-009B succeeds:
 
@@ -33,7 +33,7 @@ dotnet run -- deploy
 
 The tool obtains fresh OAuth consent and verifies the recorded project's title, ID and blank source before allowing mutation. Type `DEPLOY` only if you want to expose the harmless public health endpoint. It uploads a manifest and `doGet`, creates a version and deployment, verifies the returned web app configuration, and calls the `/exec` endpoint without credentials or cookies. No email, trigger or personal data is involved. The deployment identifier and URL are recorded only in local app data, not stdout or Git. If any operation is ambiguous or fails, inspect the remote project before deciding how to resume; an attempt marker prevents duplicate deployments or versions.
 
-### SH-009D - upgrade the same deployment
+### SH-009D — upgrade the same deployment
 
 After SH-009C succeeds:
 
@@ -43,7 +43,7 @@ dotnet run -- upgrade
 
 The client verifies the existing test project, unmodified source and original deployment. Type `UPGRADE` to upload health JSON version 0.0.2, create a new immutable script version and update the existing deployment in place. The test verifies that the deployment identifier, public endpoint URL and permissions are unchanged and that an anonymous GET to the original URL returns the new version. No new deployment is created. An attempt marker prevents blind retries after a partial or ambiguous result.
 
-### SH-009E1 - owner-only runtime consent
+### SH-009E1 — owner-only runtime consent
 
 After SH-009D succeeds:
 
@@ -53,7 +53,7 @@ dotnet run -- runtime
 
 Type `RUNTIME` after the existing project and deployment are verified. The tool stages an immutable version containing a runtime permission check, then attempts a **separate** web deployment configured `MYSELF` / `USER_ACCESSING`. No existing public web deployment is updated. It checks that anonymous access does not return JSON and that the original public endpoint still returns 0.0.2. It opens the private setup URL in the owner's browser; the owner may need to grant script runtime permissions to check their identity, email quota and installed triggers. No email or trigger is created. Report only the resulting JSON status or error text, without the address bar, personal account details or credentials. A local attempt marker prevents duplicate deployments. If API creation or browser consent is blocked, inspect the owner-only deployment and use a documented manual editor fallback rather than exposing an unrestricted privileged endpoint.
 
-### SH-009E2 - owner-only one-off test
+### SH-009E2 — owner-only one-off test
 
 After the browser returned successful E1 identity, mail-quota and trigger-access checks:
 
@@ -63,7 +63,7 @@ dotnet run -- timer
 
 Type `TIMER` to upload the test page and handler, create a new version and upgrade the existing **private** setup deployment. The public health deployment stays on 0.0.2. The private page only schedules a one-off owner-addressed dummy email when the owner explicitly presses its schedule button. It checks the owner identity and quota, prevents multiple attempts, and allows cancelling an armed trigger. The handler requires its matching trigger UID and owner identity, persists a sending marker before the mail call and attempts cleanup even on failure; it does not promise exactly-once delivery. Do not change HEAD while the trigger is pending. Close the page if desired and wait for the inbox delivery. Reopen the owner-only page or check status to verify `SENT` and zero test triggers. If send outcome is uncertain, do not automatically retry.
 
-### SH-009E3 - one-time pairing and authenticated ping
+### SH-009E3 — one-time pairing and authenticated ping
 
 Only after SH-009E2 reports `SENT` and zero test triggers:
 
@@ -75,7 +75,7 @@ The tool verifies both test deployments and source, then requests confirmation w
 
 After key entry, the tool creates a separate public version containing only a harmless HMAC-authenticated ping and upgrades the existing public deployment in place. It tests valid ping, identical replay, payload/nonce tampering and missing authentication using no Google credentials or cookies. The owner-only pairing deployment remains versioned and separate. No new trigger, email, or message CRUD is introduced. If the result is ambiguous, do not blindly retry; inspect the local and remote records.
 
-### SH-009F1 - normal device operation without OAuth
+### SH-009F1 — normal device operation without OAuth
 
 After SH-009E3 passed, run the following as a completely new process, without supplying a Google credentials file:
 
@@ -85,8 +85,22 @@ dotnet run -- ping
 
 The command reads only the local endpoint record and current-user DPAPI-protected pairing key, creates a fresh signed ping with a new nonce, and uses no Google OAuth credentials, access token, cookie or browser. This demonstrates the separation between provisioning/management access and normal device authentication. It does not prove long-term token or account-grant independence; further revocation, recovery and cleanup tests remain necessary.
 
+### SH-010 - private Drive storage
+
+After the fresh-process SH-009F1 ping has passed:
+
+```powershell
+dotnet run -- storage
+```
+
+The first run uses the existing management OAuth flow, checks the recorded isolated project, exact authenticated-ping source and both versioned deployments, and asks for `STORAGE` before changing anything. It upgrades only the existing owner-only setup deployment using Drive API v3 advanced service and the narrow `drive.file` plus `userinfo.email` scopes. It verifies the original public deployment ID, version, access and health JSON before and after. No public storage route, new deployment, email, or trigger is introduced.
+
+Review Google's new runtime consent request. The private page checks owner identity and Drive access without creating anything. Only when it reports `READY`, click **Create test storage**. It creates one dummy folder and one text file in it, records the IDs in server-side script properties, and checks both ownership and permission lists. Any unexpected sharing blocks the next write. It will not retry an ambiguous creation. `PASS` means both objects are owned by the executing owner, have only an owner permission, and their expected metadata is verified. Check status again, and independently verify the folder and file in My Drive and that sharing is restricted. Leave the dummy folder for SH-011; no removal of existing user files is performed. Re-running `storage` after successful deployment opens the recorded setup page without client OAuth or deployment changes.
+
+If permission or Drive service access cannot be established, stop and inspect; do not broaden to whole-Drive access or blindly retry. Report the status JSON without account information, raw IDs or URLs. The actual Drive integration requires a live test; `node StorageAssets.test.cjs` exercises the script logic against mocked Google services only.
+
 No credentials or access tokens are written by this app or logged. The app requests online access only; no refresh token is needed. If the result is ambiguous, check the account dashboard before retrying. For test account cleanup, remove the disposable project in the owner account and only then remove the local state record. Do not delete other projects.
 
 ## Status
 
-SH-009B passed: the user confirmed successful OAuth, successful automated project creation and the created project appearing in their Apps Script account. SH-009C passed: user observed source upload, version 1, deployment, expected anonymous owner execution configuration and valid anonymous health JSON. SH-009D passed: version 2, original deployment ID and URL unchanged, original unauthenticated endpoint returned version 0.0.2. SH-009E1 passed: user consented to script runtime permissions in the owner-only web app and received successful identity, mail quota and trigger-access checks with zero triggers. SH-009E2 passed: owner scheduled one test trigger via the private page, closed it, confirmed inbox delivery, then reopened it and observed `SENT`, `testTriggers: 0`. SH-009E3 passed: private pairing succeeded, local DPAPI protection succeeded, the original public URL accepted a correctly signed ping and rejected identical replay, payload/nonce tampering and missing authentication. SH-009F1 fresh-process ping pending. Windows is an initial management API test platform; Android OAuth integration remains separate.
+SH-009B passed: the user confirmed successful OAuth, successful automated project creation and the created project appearing in their Apps Script account. SH-009C passed: user observed source upload, version 1, deployment, expected anonymous owner execution configuration and valid anonymous health JSON. SH-009D passed: version 2, original deployment ID and URL unchanged, original unauthenticated endpoint returned version 0.0.2. SH-009E1 passed: user consented to script runtime permissions in the owner-only web app and received successful identity, mail quota and trigger-access checks with zero triggers. SH-009E2 passed: owner scheduled one test trigger via the private page, closed it, confirmed inbox delivery, then reopened it and observed `SENT`, `testTriggers: 0`. SH-009E3 passed: private pairing succeeded, local DPAPI protection succeeded, the original public URL accepted a correctly signed ping and rejected identical replay, payload/nonce tampering and missing authentication. SH-009F1 passed: a new process used the saved DPAPI-protected key and accepted authenticated ping without OAuth. SH-010 prepared; live Google Drive verification pending. Windows is an initial management API test platform; Android OAuth integration remains separate.
