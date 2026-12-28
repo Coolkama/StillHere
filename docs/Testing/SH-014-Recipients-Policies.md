@@ -1,6 +1,6 @@
 # SH-014 — Individual and shared group recipients, independent message policies
 
-**Status (28 December 2026): SH-014A attempted; deployment verification stopped, recovery pending.** SH-013 live synthetic draft CRUD passed. Actual group delivery, recipient/attachment references and failure/retry behaviour remain separate acceptance criteria.
+**Status (28 December 2026): SH-014A live PASS, including read-only deployment recovery.** SH-013 live synthetic draft CRUD passed. Actual group delivery, recipient/attachment references and failure/retry behaviour remain separate acceptance criteria.
 
 ## SH-014A — fictional recipient metadata and inert message policy
 
@@ -19,7 +19,8 @@ Use the existing isolated project and per-file Drive/identity/fixed-origin media
 - `node RecipientAssets.test.cjs` PASS: six mocked cases on actual compiled script, including duplicate/case/invalid address and policy validation, group confirmation and invalidation, policy independence, fixed target and failure guards. SH-013 regression suite PASS.
 - Live attempt: management OAuth and paired ping passed; previous SH-013 was PASS. HEAD upload succeeded, but subsequent deployment verification reported `Deployment changed. Refusing to proceed.` The local SH-014A success record was not written; `recipients-test` stopped before fixture writes. The cause is not yet established.
 - Recovery implementation: .NET build passed with zero warnings/errors; recipient and draft mocked regressions passed. Run `-- recipients-recover` with management OAuth. It only reads Google deployments, HEAD and the immutable public version, health and signed status; checks exact expected source/manifest and unchanged original URLs/private configuration; and records the verified deployment locally only after the public code/health/ping match. If it reports READY, run `-- recipients-test` in a fresh process and type `RECIPIENTROUNDTRIP`. If verification fails, stop and inspect; do not blindly repeat deployment or SH-011B.
-- Live recovery, fixture storage/preview and independence: pending.
+- Live recovery PASS (user console evidence): HEAD and immutable public version 13 exactly match SH-014A; previous public version 12 advanced to 13, private version 11 unchanged, both IDs/URLs/access/execution unchanged. Health and DPAPI-backed signed ping passed. Missing success record recovered locally; no new version/deployment/Drive write. The initial verification mismatch was transient in the observed results; its exact cause remains unconfirmed.
+- Live fresh-device recipient round trip PASS: unsigned, replayed, tampered, case-insensitive duplicate recipient, non-fictional address and invalid policy rejected. Same fictional recipient in independent drafts; group preview requires deliberate visible-To confirmation. Recipient changes invalidate confirmation; stale confirmation rejected; group policy change leaves individual recipient/policy intact. Only fictional records moved to bin independently, original storage verified, delivery remained disabled. No email, triggers, real recipients or Google OAuth used during device test.
 
 ## Remaining SH-014 criteria (not proven by SH-014A)
 
