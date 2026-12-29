@@ -103,7 +103,8 @@ public sealed class MainActivity : Activity
 
     Button AddButton(string text, bool primary, Action onClick)
     {
-        var b = new Button(this) { Text = text, AllCaps = false, TextSize = 15 };
+        var b = new Button(this) { Text = text, TextSize = 15 };
+        b.SetAllCaps(false);
         b.SetTextColor(primary ? Color.White : Forest);
         var bg = new GradientDrawable();
         bg.SetColor(primary ? Forest : Color.White);
@@ -131,7 +132,7 @@ public sealed class MainActivity : Activity
             _detail.Text = $"Manual confirmation: {ProbeEngine.Time(s.LastManual)} ({s.ManualCount})\n" +
                 $"Unlock candidate: {ProbeEngine.Time(s.LastCandidate)} ({s.CandidateCount})\n" +
                 $"Last background run: {ProbeEngine.Time(s.LastWorker)} ({s.BackgroundRuns})\n" +
-                $"Last successful scan: {ProbeEngine.Time(s.LastScanEnd)} ({s.SuccessfulScans} scans)\n" +
+                $"Last scan coverage: {(s.SuccessfulScans == 0 ? "Not observed" : ProbeEngine.Time(s.LastScanEnd))} ({s.SuccessfulScans} scans)\n" +
                 $"Screen wakes ignored: {s.WakeCount} · Foreground transitions ignored: {s.ForegroundCount}\n" +
                 $"Coverage gaps: {s.GapCount} · {s.Status}\nServer connection: disabled in this build";
             _start.Enabled = !s.Running && access; _stop.Enabled = s.Running; _scan.Enabled = s.Running;
