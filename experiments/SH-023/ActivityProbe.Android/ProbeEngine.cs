@@ -72,7 +72,7 @@ public static class ProbeEngine
             if (!s.Running)
             {
                 s.Running = true; s.SessionStart = now; s.Floor = now;
-                s.LastScanEnd = now; s.LastWall = now; s.LastElapsed = SystemClock.ElapsedRealtime();
+                s.LastScanEnd = now; s.LastWall = now; s.LastElapsed = Android.OS.SystemClock.ElapsedRealtime();
                 s.Gap = false; s.Status = "OBSERVING_LOCAL_ONLY";
                 Save(c, s);
             }
@@ -123,7 +123,7 @@ public static class ProbeEngine
             var s = Load(c);
             if (!s.Running) return;
             var now = Now;
-            var elapsed = SystemClock.ElapsedRealtime();
+            var elapsed = Android.OS.SystemClock.ElapsedRealtime();
             if (background) { s.LastWorker = now; s.BackgroundRuns++; }
             s.LastScanAttempt = now;
             var clockGap = ActivityRules.ClockDiscontinuity(s.LastWall, s.LastElapsed, now, elapsed);
@@ -231,7 +231,7 @@ public static class ProbeScheduler
         var builder = new PeriodicWorkRequest.Builder(
             Java.Lang.Class.FromType(typeof(ProbeWorker)), 15L, Java.Util.Concurrent.TimeUnit.Minutes!);
         var request = (PeriodicWorkRequest)builder.Build();
-        WorkManager.GetInstance(c).EnqueueUniquePeriodicWork(WorkName, ExistingPeriodicWorkPolicy.Keep, request);
+        WorkManager.GetInstance(c).EnqueueUniquePeriodicWork(WorkName, ExistingPeriodicWorkPolicy.Keep!, request);
     }
     public static void Cancel(Context c) => WorkManager.GetInstance(c).CancelUniqueWork(WorkName);
 }
@@ -243,7 +243,7 @@ public sealed class ProbeWorker : Worker
     public ProbeWorker(Context context, WorkerParameters parameters) : base(context, parameters) { }
     public override Result DoWork()
     {
-        try { ProbeEngine.Scan(ApplicationContext, true); return Result.InvokeSuccess(); }
-        catch { return Result.InvokeFailure(); }
+        try { ProbeEngine.Scan(ApplicationContext ?? throw new InvalidOperationException("Worker context missing"), true); return Result.InvokeSuccess()!; }
+        catch { return Result.InvokeFailure()!; }
     }
 }
