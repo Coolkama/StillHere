@@ -73,7 +73,8 @@ public sealed class MainActivity : Activity
         AddButton("Copy redacted diagnostics", false, () =>
         {
             var clipboard = (ClipboardManager?)GetSystemService(ClipboardService);
-            clipboard?.SetPrimaryClip(ClipData.NewPlainText("SH-023 local test", ProbeEngine.Diagnostics(this)));
+            if (clipboard is null) throw new InvalidOperationException("Clipboard unavailable");
+            clipboard.PrimaryClip = ClipData.NewPlainText("SH-023 local test", ProbeEngine.Diagnostics(this));
             Toast.MakeText(this,"Diagnostic counts and times copied",ToastLength.Short)?.Show();
         });
         AddButton("Reset local test", false, () =>
