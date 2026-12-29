@@ -17,6 +17,8 @@ StillHere is a discreet, caring personal check-in and conditional message-releas
 
 ## Approved identity
 
+**Naming update (29 December 2026):** The approved working product name is **In My Absence** (formerly StillHere). See [name decision and preliminary IP searches](Name-and-IP-Search.md). Keep the existing Connection symbol, palette, app icon and tagline; replace the visible wordmark and customer-facing product name when implementing the updated branding. The required warning will then read: “In My Absence will warn you before any eligible message can be delivered.” Prototype v7 and the legacy filenames below are unchanged historical artefacts. Formal IP clearance remains outstanding.
+
 Logo option D, **Connection**: two interconnecting figures, representing human connection without assuming the user's circumstances. Colours: forest green, sage and restrained muted gold. The assets are stored under [prototypes/ui/assets](../prototypes/ui/assets/).
 
 - [Transparent horizontal wordmark PNG](../prototypes/ui/assets/StillHere-Logo.png)
