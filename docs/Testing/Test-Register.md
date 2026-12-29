@@ -1,6 +1,6 @@
 # StillHere — Backend validation register
 
-Updated: 28 December 2026
+Updated: 29 December 2026
 
 | ID | Experiment | Status |
 |---|---|---|
@@ -22,15 +22,15 @@ Updated: 28 December 2026
 | SH-015 | [Recurring daily monitoring and calendar boundaries](SH-015-Recurring-Monitoring.md) | PASS — 22/22 calendar checks, daily registration, three accelerated recurring executions and verified zero triggers; actual multi-day firing untested |
 | SH-016 | [Durable duplicate-delivery prevention](SH-016-Durable-Delivery-Ledger.md) | PASS — bounded live synthetic ledger, fresh execution and duplicate/uncertain fencing; real transport reconciliation untested |
 | SH-017 | [Failure recovery, retries and backend health](SH-017-Failure-Recovery.md) | PASS — bounded live synthetic retries, safe recovery, unchanged uncertain ledger; actual provider faults untested |
-| SH-018 | [Data encryption, key release and privacy](Integrated-Backend-Probe.md) | Combined bounded probe prepared/offline PASS; live trial and production criteria pending |
-| SH-019 | [Quotas, availability and account longevity](Integrated-Backend-Probe.md) | Combined bounded probe prepared/offline PASS; live trial and production criteria pending |
-| SH-020 | [Complete unattended end-to-end simulation](Integrated-Backend-Probe.md) | Combined bounded probe prepared/offline PASS; live trial and production criteria pending |
-| SH-021 | [Authenticated heartbeat and cancellation](Integrated-Backend-Probe.md) | Combined bounded probe prepared/offline PASS; live trial and production criteria pending |
-| SH-022 | [Authentication hardening, rotation, concurrency and abuse resistance](Integrated-Backend-Probe.md) | Combined bounded probe prepared/offline PASS; live trial and production criteria pending |
+| SH-018 | [Data encryption, key release and privacy](Integrated-Backend-Probe.md) | Bounded live crypto PASS; server-side decryption/encrypted Drive storage/key vault remain open |
+| SH-019 | [Quotas, availability and account longevity](Integrated-Backend-Probe.md) | Live quota reads PASS; longevity, exhaustion and reset untested |
+| SH-020 | [Complete unattended end-to-end simulation](Integrated-Backend-Probe.md) | Synthetic unattended lifecycle PASS; actual warning/release mail and group delivery pending |
+| SH-021 | [Authenticated heartbeat and cancellation](Integrated-Backend-Probe.md) | Bounded live authenticated cancellation PASS; actual Android and production policy pending |
+| SH-022 | [Authentication hardening, rotation, concurrency and abuse resistance](Integrated-Backend-Probe.md) | Bounded live auth/rotation/concurrent replay PASS; production hardening pending |
 | SH-023 | Android proof-of-life signals and background operation | Not started |
 | SH-024 | Provisioning upgrades, recovery and uninstallation | Not started |
 
-The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. Resume combined SH-018/019/021/022/020; retain isolated SH-009 test backend until cleanup testing (SH-024).
+The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. Resume SH-023 Android integration; retain isolated SH-009 test backend until cleanup testing (SH-024).
 
 ## UI checkpoint — requirements for later validation
 
