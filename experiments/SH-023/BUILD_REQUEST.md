@@ -5,3 +5,7 @@
 ## Build request 2
 
 First build ran 20/20 classifier assertions but failed C# Android compile. Corrected SystemClock qualification, clipboard property and AllCaps API; pinned stable .NET 10 SDK and added APK permission verification. Same standard free runner and zero paid services.
+
+## Build request 3
+
+Stable SDK selected and 20/20 classifier assertions passed again. Android project namespace shadowed Android.OS; fix with global::Android.OS.SystemClock. Same cost controls and draft-only download.
