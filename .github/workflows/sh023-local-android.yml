@@ -1,0 +1,60 @@
+name: SH-023 local-only Android probe
+on:
+  push:
+    branches:
+      - experiments/sh-023-phone-probe
+    paths:
+      - 'experiments/SH-023/**'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: sh023-phone-probe
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.repository == 'Coolkama/StillHere' && github.event.repository.private == false && github.ref == 'refs/heads/experiments/sh-023-phone-probe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install Android workload (standard public runner only)
+        run: dotnet workload install android --skip-manifest-update
+      - name: Run pure activity classifier tests
+        run: dotnet run --project experiments/SH-023/ActivityProbe.Tests/ActivityProbe.Tests.csproj --configuration Release
+      - name: Install Android build dependencies
+        run: dotnet build experiments/SH-023/ActivityProbe.Android/ActivityProbe.Android.csproj -t:InstallAndroidDependencies -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSdkLicenses=True
+      - name: Build separately signed local-only APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          signing_dir="$(mktemp -d)"
+          trap 'rm -rf "$signing_dir"' EXIT
+          pass="$(openssl rand -hex 24)"
+          echo "::add-mask::$pass"
+          keytool -genkeypair -keystore "$signing_dir/probe.keystore" -storepass "$pass" -keypass "$pass" -alias sh023probe -keyalg RSA -keysize 2048 -validity 365 -dname "CN=SH-023 temporary development probe" -storetype PKCS12
+          dotnet publish experiments/SH-023/ActivityProbe.Android/ActivityProbe.Android.csproj -c Release -f net10.0-android -p:AndroidPackageFormats=apk -p:RuntimeIdentifier=android-arm64 -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$signing_dir/probe.keystore" -p:AndroidSigningKeyAlias=sh023probe -p:AndroidSigningKeyPass="$pass" -p:AndroidSigningStorePass="$pass"
+          mkdir -p "${RUNNER_TEMP}/sh023-download"
+          mapfile -t apks < <(find experiments/SH-023/ActivityProbe.Android/bin/Release -type f -name '*-Signed.apk' | sort)
+          if [ "${#apks[@]}" -eq 0 ]; then echo "No signed APK"; exit 1; fi
+          apk="${apks[0]}"
+          dest="$RUNNER_TEMP/sh023-download/InMyAbsence-SH023-Probe.apk"
+          cp "$apk" "$dest"
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$signer"
+          "$signer" verify --verbose --print-certs "$dest"
+          cd "$RUNNER_TEMP/sh023-download"
+          sha256sum InMyAbsence-SH023-Probe.apk > SHA256SUMS.txt
+      - name: Create owner-accessible draft test release (no Actions artifacts or cache)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="sh023-probe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" "$RUNNER_TEMP/sh023-download/InMyAbsence-SH023-Probe.apk" "$RUNNER_TEMP/sh023-download/SHA256SUMS.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "SH-023 local-only Android probe" --notes "Internal experiment only. No network, real messages, backend credentials or delivery. A fresh temporary signing key was used, so uninstall this disposable test app before installing a differently signed build. Do not publish as a product release."
