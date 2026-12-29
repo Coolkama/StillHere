@@ -1,8 +1,10 @@
-# StillHere
+# In My Absence (formerly StillHere)
 
-A user-owned personal check-in and conditional message-release application. StillHere helps people prepare messages and information for individuals or groups, with warnings and a grace period before any eligible release. A missed check-in does not establish why someone is unavailable.
+A user-owned personal check-in and conditional message-release application. In My Absence helps people prepare messages and information for individuals or groups, with warnings and a grace period before any eligible release. A missed check-in does not establish why someone is unavailable.
 
 **Status: experimental backend and UI prototypes — do not enter real confidential content or activate real message delivery.**
+
+**Naming decision (29 December 2026):** In My Absence is the approved working product name. Existing StillHere technical identifiers, deployment/test records and prototype assets remain unchanged pending a controlled branding update. See [name decision and preliminary IP searches](docs/Name-and-IP-Search.md).
 
 ## Architecture
 
@@ -15,6 +17,7 @@ A user-owned personal check-in and conditional message-release application. Stil
 ## Project records
 
 - [Handover and design decisions](HANDOVER.md)
+- [Product name and preliminary intellectual-property searches](docs/Name-and-IP-Search.md)
 - [Backend experiment register](docs/Testing/Test-Register.md)
 - [UI prototype and approved product design](docs/UI-Prototype.md)
 - [Standalone responsive UI prototype v7](prototypes/ui/StillHere-v7.html) — download and open locally; example data only.
