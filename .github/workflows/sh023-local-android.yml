@@ -48,6 +48,10 @@ jobs:
           signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -x "$signer"
           "$signer" verify --verbose --print-certs "$dest"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$aapt"
+          "$aapt" dump permissions "$dest" | tee "$RUNNER_TEMP/sh023-permissions.txt"
+          if grep -Eq "android.permission.(INTERNET|READ_CONTACTS)" "$RUNNER_TEMP/sh023-permissions.txt"; then echo 'Unexpected network or broad contact permission'; exit 1; fi
           cd "$RUNNER_TEMP/sh023-download"
           sha256sum InMyAbsence-SH023-Probe.apk > SHA256SUMS.txt
       - name: Create owner-accessible draft test release (no Actions artifacts or cache)
