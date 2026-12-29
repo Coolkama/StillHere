@@ -2,7 +2,7 @@
 
 **Product:** In My Absence (formerly StillHere)  
 **Plan date:** 29 December 2026 (Europe/London)  
-**Status:** Planned; no Android APK, live Android endpoint or on-device result yet.  
+**Status:** Phase 1 local-only APK build PASS (29 December 2026); on-device testing, live Android endpoint and pairing remain pending.  
 **Prerequisites:** Combined backend probe PASS; original public/private deployments and paired desktop test preserved; no real delivery or monitoring. See [integrated probe](Integrated-Backend-Probe.md).
 
 ## Purpose and boundaries
@@ -68,3 +68,10 @@ Each case has a reproducible expected and actual result; capture sanitised diagn
 - [Common intents — select specific contact data](https://developer.android.com/guide/components/intents-common#Contacts): ACTION_PICK email data with temporary URI permission. Verify actual phone picker behaviour.
 
 This is an investigation plan, not validated compatibility, production release authorisation, or a promise of automatic delivery.
+
+## Phase 1 — remote APK build evidence (29 December 2026)
+
+- Owner confirmed GitHub Free and account Actions budget $0 with billable usage blocked. Repository public; standard `ubuntu-24.04` runner only, no billable runner, Actions artifact upload, cache or paid service. No billing setting changed. Actual subsequent invoice not inspected.
+- Isolated source branch [experiments/sh-023-phone-probe](https://github.com/Coolkama/StillHere/tree/experiments/sh-023-phone-probe/experiments/SH-023), successful commit `aa541921da39b62980e930c3419db1cddd6cfbd7`. [GitHub Actions run 52600068178](https://github.com/Coolkama/StillHere/actions/runs/52600068178) completed SUCCESS. Two preceding build attempts caught binding differences and namespace collision, fixed before successful run. Stable .NET SDK 10.0.405; arm64 Android APK, separate package `com.coolkama.inmyabsence.sh023probe`, 0.1.0. 20/20 classifier console assertions passed. APK signature verified by apksigner; AAPT verified absence of INTERNET and READ_CONTACTS. AndroidX WorkManager adds normal scheduler dependencies (WAKE_LOCK, ACCESS_NETWORK_STATE, RECEIVE_BOOT_COMPLETED, FOREGROUND_SERVICE); no foreground service activated by the probe. Usage Access remains user-controlled. Build warnings: obsolete Preserve attribute, nullable dialog builder chain, legacy Node action runtime. No device installation or UI observations verified yet.
+- APK and checksum uploaded successfully to an owner-accessible **draft** test release, not published. Temporary signing key removed from runner, distinct from any production key; future differently signed APK may require uninstall/reinstall and local state loss. No credentials, account identifiers, endpoints or contact info included. No live Google backend change. Genuine phone observations in this build are local diagnostic *candidates* only; secure phone enrolment, Keystore auth, offline signed outbox, actual server acknowledgements, synthetic cancellation and SH-023 end-to-end result remain pending.
+- The 15 minute requested observation cadence is an experiment setting, not the suggested production interval or an exact alarm. Follow the source branch README for actual phone test sequence.
