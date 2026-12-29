@@ -1,6 +1,6 @@
 # Integrated backend programme — SH-018, SH-019, SH-021, SH-022, SH-020
 
-**Status (28 December 2026): prepared; offline PASS; live integrated trial pending.** At the user's request, the remaining investigations are grouped into integrated backend, Android integration (SH-023), and backend management (SH-024 and SH-009 remainder). Keep acceptance records separate; do not claim production readiness.
+**Status (29 December 2026): live bounded integrated PASS; quota reads passed, longevity and production criteria remain open.** At the user's request, the remaining investigations are grouped into integrated backend, Android integration (SH-023), and backend management (SH-024 and SH-009 remainder). Keep acceptance records separate; do not claim production readiness.
 
 ## Combined test architecture
 
@@ -32,4 +32,15 @@ Native AES-GCM reference: https://learn.microsoft.com/dotnet/api/system.security
 
 - .NET build PASS zero warnings and errors. `integrated-crypto-local` native AES-GCM roundtrip and four tamper checks PASS.
 - `node IntegratedAssets.test.cjs` PASS seven mocked scenarios: prior ping, nonce/signature/role and rotation fencing, gate, scheduled simulation/real elapsed grace, cancellation, cleanup even after ambiguous delete, quota and nonce/prerequisite guards. Existing SH-017 and SH-014A offline regressions PASS. Concurrent identical HTTP request is deliberately tested live by C#; mocked replay is sequential.
-- Live results pending; do not record all five investigations passed until the corresponding bounded criteria demonstrated.
+- Live integrated trial PASS for the separately documented bounded criteria below; production criteria remain open.
+
+## Live results — 29 December 2026 (user-reported console and dashboard)
+
+- Deployment: both original URLs/configurations preserved, public version 19 and private version 20 verified. Prior saved-device ping, signed SH-014A recipient PASS and original storage pre/post verified; one management OAuth session. Subsequent device operations did not use Google OAuth, tokens or browser cookies.
+- **SH-018 BOUNDED_CRYPTO_PASS**: AES-GCM ciphertext and exact 256-byte independent fresh-process decryption, four tamper rejections (ciphertext/tag/AAD/nonce), early/wrong-role key access refused. Gated disposable key returned after eligibility only; both disposable keys and ciphertext removed, post-cleanup access blocked. The test used Script Properties escrow, not a production key vault or encrypted Drive file. Server-side actual decryption remains open.
+- **SH-019 QUOTA_READS_PASS_LONGEVITY_PENDING**: owner dashboard showed `propertyBytesApprox=5007` before and `6628` after staging, `propertyBudgetOk=true`, `driveQuotaReadable=true`, `driveCapacityKnown=true`, `mailQuotaReadable=true`, `mailQuotaAvailable=true`; external lifetime not verified. No load/exhaustion or long-term guarantee.
+- **SH-021 BOUNDED_CHECKIN_PASS**: first signed cancellation confirmed, heartbeatCount=2. Separate credential cannot access content/key operations. Live cancellation of the actively running timer remains a mocked-only case.
+- **SH-022 BOUNDED_AUTH_PASS**: missing/replayed/stale/future/modified/oversized/wrong-role refusals, concurrent identical check-in accepted once, rotationCount=1, old key refused/new accepted. Production threat model, enrolment, device storage and sustained abuse resistance remain open.
+- **SH-020 SYNTHETIC_LIFECYCLE_PASS**: owner armed one trigger; an early integrated-finish reported WARNING_RECORDED and refused key release. Subsequently three actual ticks, exactly one simulated warning and one simulated release, graceBlocked=true and cleanupVerified=true. Fresh-process finish reports PASS, cryptoRoundtripVerified=true, fixtureRemoved=true, ciphertextStored=false, dataKeyStored=false, heartbeatKeyStored=false, keyReleaseEligible=false. No actual warning/release email, recipients or personal data and no real monitoring; actual consenting-inbox integrated delivery remains pending. Prior acceptance boundaries remain unchanged.
+
+Next programme: SH-023 Android integration; SH-024 and remaining SH-009 backend lifecycle management after that. Plan actual server decryption and consenting-inbox E2E before production use.
