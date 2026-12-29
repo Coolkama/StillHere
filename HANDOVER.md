@@ -1,9 +1,13 @@
-# StillHere — Project handover
+# In My Absence (formerly StillHere) — Project handover
 
 **Updated:** 29 December 2026 (Europe/London)  
 **Repository:** https://github.com/Coolkama/StillHere (public, main branch)  
 **Status:** Core user-owned backend provisioning feasibility demonstrated; SH-001–008 basic tests and SH-009B–E3/F1 passed. Responsive standalone UI v7 and working branding approved for development reference; neither is a production app. Remaining backend safeguards, storage, group delivery and native contact access are open.  
 **Next:** SH-023 — Android integration programme. [Combined backend programme](docs/Testing/Integrated-Backend-Probe.md) live bounded PASS: public/private versions 19/20, unchanged original URLs and signed prior PASS, live AES-GCM dummy 256-byte round trip and gated key access, authenticated cancellation, concurrent replay refusal, heartbeat rotation, actual mail/Drive quota reads, three unattended ticks, one synthetic warning/release marker and verified cleanup plus test key/ciphertext removal. No real mail/monitoring. SH-018 server-side actual decryption, encrypted Drive storage and production key vault; SH-019 long-term longevity; SH-020 actual consenting-inbox delivery (including SH-014B); SH-021/022 production security and Android integration remain open. SH-024 + remaining SH-009 lifecycle management follow Android. UI unchanged.
+
+## Product name decision — 29 December 2026
+
+The owner approved **In My Absence** (formerly StillHere), following preliminary product-name searches, two related US patent-application records, no identified matching UK patent, and the owner's reported negative UK IPO trade mark search. See [dated search record, sources and limitations](docs/Name-and-IP-Search.md). This is a working name decision, not formal IP clearance. Retain the existing Connection symbol, colours, app icon and approved tagline **Your choices, your peace of mind.** Update the wordmark and user-facing copy deliberately; preserve existing backend IDs, technical identifiers and historical test evidence until a controlled migration is planned. No branding assets, code, deployed resources or repository URL have been renamed by this documentation update.
 
 ## UI and product-design checkpoint — 28 December 2026
 
