@@ -4,7 +4,9 @@ The product application ID is **com.coolkama.inmyabsence**. Keep this unchanged.
 
 ## One-time owner setup
 
-A new, dedicated private PKCS#12 signing keystore is recommended. Generate it on an owner-controlled device with Java keytool:
+The owner chose a new, dedicated private PKCS#12 signing keystore. The assisted one-time Windows procedure is [New-SigningKey.ps1](../tools/New-SigningKey.ps1); review it, run it on the owner’s PC, and follow the backup prompt. It requires Java keytool and authenticated GitHub CLI. It refuses to generate if a key or signing settings already exist. If cancelled after creating the key, keep it and complete configuration manually rather than creating another.
+
+Alternatively, generate the key on an owner-controlled device with Java keytool, outside any Git checkout:
 
 ```powershell
 keytool -genkeypair -keystore InMyAbsence-release.p12 -storetype PKCS12 -alias inmyabsence -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=In My Absence Android Signing"
@@ -25,4 +27,4 @@ Enter values only through trusted local CLI prompts/GitHub secret settings. Pref
 
 The workflow compiles without signing secrets and never publishes those build outputs. Only an explicit signed dispatch on the trusted product branch can publish an owner-only draft; absent or mismatched signing credentials cause failure, not a debug-signing fallback. The final APK must match the pinned certificate digest. Register one Google Android OAuth client for this fixed package and the permanent certificate's SHA-1. Once signed, perform an actual install-over-update test before storing real user data. Signing alone does not prove migration correctness. Do not uninstall the prior product installation just to resolve a signature mismatch.
 
-No permanent signing credentials have been generated, configured or disclosed by this source change.
+No permanent signing credentials have yet been generated, configured or disclosed by this source change. After owner setup, use the GitHub Actions **In My Absence Android** workflow, select branch **product/in-my-absence**, and enable the signed input. The workflow file is also present on the default branch so manual dispatch is available. Wait for its certificate verification before downloading the draft APK.

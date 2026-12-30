@@ -7,7 +7,7 @@ The native C#/.NET Android product development line, not another disposable APK.
 - Durable single-event outbox, network-constrained WorkManager and authenticated exact-timestamp receipt. Automatic candidates blocked on missing permission, coverage gaps, old/future times, duplicates, and clock discontinuities. A dropped/uncertain response is never assumed acknowledged.
 - Signed inert simulation marker can be armed in the app and cancelled by a later accepted preview event. No real warning, message, attachment, recipient, trigger, release, or mail operation exists.
 - Product identity and approved icon, calm interface and redacted diagnostics; Google-managed permission screens remain. The backend is a new isolated preview and does not alter previous test resources.
-- Only build/tests so far; new integrated live phone and Google evidence pending, stable signer setup and APK upgrade test pending.
+- Build and tests PASS: 106 mock protocol assertions, 32 C# assertions and Android packaging on free public runner [52820715930](https://github.com/Coolkama/StillHere/actions/runs/52820715930), source `ffc280ca411ac9fd53717fd8937da1993a6ecfc1`, package com.coolkama.inmyabsence/versionCode 2; signed publication skipped deliberately. Compile warnings include Android binding nullability and obsolete Preserve annotations. New integrated live phone/Google evidence, permanent signer setup and actual APK upgrade test pending.
 
 ## Build and test
 
