@@ -1,6 +1,6 @@
 # StillHere — Backend validation register
 
-Updated: 29 December 2026
+Updated: 30 December 2026
 
 | ID | Experiment | Status |
 |---|---|---|
@@ -27,7 +27,7 @@ Updated: 29 December 2026
 | SH-020 | [Complete unattended end-to-end simulation](Integrated-Backend-Probe.md) | Synthetic unattended lifecycle PASS; actual warning/release mail and group delivery pending |
 | SH-021 | [Authenticated heartbeat and cancellation](Integrated-Backend-Probe.md) | Bounded live authenticated cancellation PASS; actual Android and production policy pending |
 | SH-022 | [Authentication hardening, rotation, concurrency and abuse resistance](Integrated-Backend-Probe.md) | Bounded live auth/rotation/concurrent replay PASS; production hardening pending |
-| SH-023 | [Android proof-of-life signals and background operation](SH-023-Android-Integration.md) | Local-only APK build PASS (20/20 classifier assertions; signed; no INTERNET/READ_CONTACTS); actual device tests and isolated phone enrolment pending |
+| SH-023 | [Android proof-of-life signals and background operation](SH-023-Android-Integration.md) | Local-only APK + initial Samsung S25 Ultra tests PASS (manual, unlock candidates, overnight background scheduling, reboot, force-stop/relaunch, permission revoke/restore, basic contact picker); initial battery observation satisfactory. Scoped phone enrolment, signed outbox/acknowledgements, inert cancellation, cleanup, battery saver and other-device tests pending |
 | SH-024 | Provisioning upgrades, recovery and uninstallation | Not started |
 
 The first eight experiments passed **only their documented prototype acceptance criteria**. Additional tests were agreed/proposed during the discussion; numbering beyond SH-020 is a proposed extension. See [handover](../../HANDOVER.md) for detail and resume point. Resume SH-023 Android integration; retain isolated SH-009 test backend until cleanup testing (SH-024).
