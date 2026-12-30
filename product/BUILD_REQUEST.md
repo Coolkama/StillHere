@@ -1,1 +1,1 @@
-Initial product preview: compile and run tests only. No signed distribution until the owner provisions and backs up the permanent key.
+Compile retry: fix Android binding ambiguities, gravity setter and resource namespace. No signed distribution until owner key configured.

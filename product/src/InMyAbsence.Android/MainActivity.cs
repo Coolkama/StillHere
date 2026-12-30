@@ -42,8 +42,8 @@ public sealed class MainActivity:Activity
         var layout=new LinearLayout(this){Orientation=Orientation.Vertical};
         layout.SetPadding(Dp(22),Dp(26),Dp(22),Dp(30));layout.SetBackgroundColor(Color.ParseColor("#F1F5F0"));
         scroll.AddView(layout);SetContentView(scroll);
-        var brand=new LinearLayout(this){Orientation=Orientation.Horizontal,Gravity=GravityFlags.CenterVertical};
-        var icon=new ImageView(this);icon.SetImageResource(Resource.Drawable.ima_icon);
+        var brand=new LinearLayout(this){Orientation=Orientation.Horizontal};brand.SetGravity(GravityFlags.CenterVertical);
+        var icon=new ImageView(this);icon.SetImageResource(Resources!.GetIdentifier("ima_icon","drawable",PackageName));
         brand.AddView(icon,new LinearLayout.LayoutParams(Dp(56),Dp(56)));
         var brandText=new LinearLayout(this){Orientation=Orientation.Vertical};brandText.SetPadding(Dp(12),0,0,0);
         Label(brandText,"In My Absence",25,true);brand.AddView(brandText);

@@ -72,7 +72,7 @@ public static class ActivityEngine
             if (!s.Running)
             {
                 s.Running = true; s.SessionStart = now; s.Floor = now; s.LastCandidate = 0;
-                s.LastScanEnd = now; s.LastWall = now; s.LastElapsed = SystemClock.ElapsedRealtime();
+                s.LastScanEnd = now; s.LastWall = now; s.LastElapsed = global::Android.OS.SystemClock.ElapsedRealtime();
                 s.Gap = false; s.Status = "OBSERVING_LOCAL_ONLY";
                 Save(c, s);
             }
@@ -123,7 +123,7 @@ public static class ActivityEngine
             var s = Load(c);
             if (!s.Running) return;
             var now = Now;
-            var elapsed = SystemClock.ElapsedRealtime();
+            var elapsed = global::Android.OS.SystemClock.ElapsedRealtime();
             if (background) { s.LastWorker = now; s.BackgroundRuns++; }
             s.LastScanAttempt = now;
             var clockGap = ActivityRules.ClockDiscontinuity(s.LastWall, s.LastElapsed, now, elapsed);
