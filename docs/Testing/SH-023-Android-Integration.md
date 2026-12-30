@@ -103,3 +103,7 @@ Owner supplied local diagnostic JSON: Android API 37; Running true, Gap false, U
 ## Phase 1 — native email contact picker (30 December 2026)
 
 Owner confirmed that the native picker worked correctly when selecting a contact with an email address; selected name and address displayed correctly as requested. Bounded picker selection PASS on S25 Ultra without broad READ_CONTACTS permission (absence verified at APK build). No contact names/addresses recorded in GitHub or chat. Cancellation, multiple-address edge cases, provider refusal and alternative device/provider behaviour remain separate tests. This is a local selection only; no recipient was saved to a backend or sent a message.
+
+## Phase 1 — Usage Access revocation (30 December 2026)
+
+Owner revoked the optional Usage Access grant while observation enabled and ran a diagnostic scan. JSON: usageAccess false, Running true, Gap true, GapCount 1→2, Status USAGE_ACCESS_MISSING. CandidateCount stayed 12 and LastCandidate unchanged, SuccessfulScans stayed 48, BackgroundRuns stayed 49 (manual diagnostic), ManualCount stayed 3. Scan attempt/floor updated to conservative gap baseline, not a successful observation. Revocation recognized without fabricating activity or crashing: bounded PASS on handset. Restoration, re-established coverage and a fresh genuine unlock still pending. No backend/delivery enabled.
