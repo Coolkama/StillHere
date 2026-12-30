@@ -107,3 +107,7 @@ Owner confirmed that the native picker worked correctly when selecting a contact
 ## Phase 1 — Usage Access revocation (30 December 2026)
 
 Owner revoked the optional Usage Access grant while observation enabled and ran a diagnostic scan. JSON: usageAccess false, Running true, Gap true, GapCount 1→2, Status USAGE_ACCESS_MISSING. CandidateCount stayed 12 and LastCandidate unchanged, SuccessfulScans stayed 48, BackgroundRuns stayed 49 (manual diagnostic), ManualCount stayed 3. Scan attempt/floor updated to conservative gap baseline, not a successful observation. Revocation recognized without fabricating activity or crashing: bounded PASS on handset. Restoration, re-established coverage and a fresh genuine unlock still pending. No backend/delivery enabled.
+
+## Phase 1 — Usage Access restoration (30 December 2026)
+
+Owner restored grant, performed one diagnostic scan to re-establish coverage, locked/unlocked, then scanned again. JSON: usageAccess true, Gap false, Status SCAN_COMPLETE, CandidateCount 12→13, SuccessfulScans 48→49, BackgroundRuns unchanged at 49 (manual diagnostic), ManualCount 3, GapCount remained 2. New candidate 1798631742268 follows recovered floor 1798631724191, successful scan 1798631751352; no earlier activity fabricated. Bounded permission removal/restoration PASS, with actual post-restore automatic-signal candidate recovered after user-initiated diagnostic scan. Unattended permission-restoration path not separately tested. No Google backend or real delivery.
