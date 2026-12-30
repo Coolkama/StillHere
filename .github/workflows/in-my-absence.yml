@@ -1,0 +1,98 @@
+name: In My Absence Android
+on:
+  push:
+    branches: [product/in-my-absence]
+    paths: ['product/BUILD_REQUEST.md']
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: 'Create a draft APK with the permanent owner signing key (never a temporary key)'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: ima-product-build
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'Coolkama/StillHere' && github.event.repository.private == false && github.ref == 'refs/heads/product/in-my-absence'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Select stable SDK
+        run: |
+          set -euo pipefail
+          sdk="$(dotnet --list-sdks | awk '$1 ~ /^10\.[0-9]+\.[0-9]+$/ {print $1}' | sort -V | tail -n 1)"
+          test -n "$sdk"
+          printf '{"sdk":{"version":"%s","rollForward":"disable","allowPrerelease":false}}\n' "$sdk" > global.json
+      - name: Run preview protocol and classifier tests
+        run: |
+          node product/tests/protocol.test.cjs
+          dotnet run -c Release --project product/tests/InMyAbsence.Core.Tests
+      - name: Install Android workload and dependencies
+        run: |
+          dotnet workload install android --skip-manifest-update
+          dotnet build product/src/InMyAbsence.Android/InMyAbsence.Android.csproj -t:InstallAndroidDependencies -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSdkLicenses=True
+      - name: Compile product preview (no signing secrets)
+        run: |
+          dotnet publish product/src/InMyAbsence.Android/InMyAbsence.Android.csproj -c Release -f net10.0-android -p:AndroidPackageFormats=apk -p:RuntimeIdentifier=android-arm64 -p:ApplicationVersion="$GITHUB_RUN_NUMBER" -p:AndroidKeyStore=false
+          mkdir -p "$RUNNER_TEMP/ima-build"
+          apk="$(find product/src/InMyAbsence.Android/bin/Release -type f -name 'com.coolkama.inmyabsence.apk' | sort | head -n 1)"
+          test -f "$apk"
+          cp "$apk" "$RUNNER_TEMP/ima-build/unsigned.apk"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          "$aapt" dump badging "$apk" | grep -m 1 "^package: name='com.coolkama.inmyabsence' versionCode='$GITHUB_RUN_NUMBER'"
+          "$aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/ima-permissions.txt"
+          grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/ima-permissions.txt"
+          grep -q 'android.permission.PACKAGE_USAGE_STATS' "$RUNNER_TEMP/ima-permissions.txt"
+          if grep -Eq 'android.permission.(READ_CONTACTS|SEND_SMS|RECORD_AUDIO|ACCESS_FINE_LOCATION)' "$RUNNER_TEMP/ima-permissions.txt"; then exit 1; fi
+      - name: Sign only with the pinned permanent key
+        if: github.event_name == 'workflow_dispatch' && inputs.signed
+        shell: bash
+        env:
+          IMA_KEYSTORE_B64: ${{ secrets.IMA_KEYSTORE_B64 }}
+          IMA_KEY_PASSWORD: ${{ secrets.IMA_KEY_PASSWORD }}
+          IMA_CERT_SHA256: ${{ vars.IMA_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$IMA_KEYSTORE_B64" && test -n "$IMA_KEY_PASSWORD" && test -n "$IMA_CERT_SHA256" || { echo "Permanent signer not configured. No APK will be published."; exit 1; }
+          expected="$(printf '%s' "$IMA_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s' "$IMA_KEYSTORE_B64" | base64 -d > "$dir/owner.p12"
+          unset IMA_KEYSTORE_B64
+          cert="$(keytool -exportcert -keystore "$dir/owner.p12" -storetype PKCS12 -alias inmyabsence -storepass:env IMA_KEY_PASSWORD | sha256sum | cut -d' ' -f1)"
+          test "$cert" = "$expected" || { echo "Signing certificate mismatch; refusing to produce APK."; exit 1; }
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          aligner="$(find "$ANDROID_HOME/build-tools" -type f -name zipalign | sort -V | tail -n 1)"
+          "$aligner" -f -P 16 4 "$RUNNER_TEMP/ima-build/unsigned.apk" "$dir/aligned.apk"
+          mkdir -p "$RUNNER_TEMP/ima-download"
+          apk="$RUNNER_TEMP/ima-download/InMyAbsence.apk"
+          "$signer" sign --ks "$dir/owner.p12" --ks-key-alias inmyabsence --ks-pass env:IMA_KEY_PASSWORD --key-pass env:IMA_KEY_PASSWORD --out "$apk" "$dir/aligned.apk"
+          unset IMA_KEY_PASSWORD
+          "$signer" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/ima-download/signing-certificate.txt"
+          actual="$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print tolower($2)}' "$RUNNER_TEMP/ima-download/signing-certificate.txt")"
+          test "$actual" = "$expected"
+          "$aligner" -c -P 16 4 "$apk"
+          cd "$RUNNER_TEMP/ima-download"
+          sha256sum InMyAbsence.apk > SHA256SUMS.txt
+      - name: Create owner-only draft preview release (no Actions artifacts or cache)
+        if: github.event_name == 'workflow_dispatch' && inputs.signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="ima-preview-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" "$RUNNER_TEMP/ima-download/InMyAbsence.apk" "$RUNNER_TEMP/ima-download/SHA256SUMS.txt" "$RUNNER_TEMP/ima-download/signing-certificate.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "In My Absence development preview $GITHUB_RUN_NUMBER" --notes "Stable application ID and pinned permanent signing certificate. Inert preview only; no real messaging, delivery or server triggers. Keep the same signing key and use an increasing version code for every update."
