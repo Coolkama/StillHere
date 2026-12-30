@@ -83,8 +83,12 @@ jobs:
           "$signer" sign --ks "$dir/owner.p12" --ks-key-alias inmyabsence --ks-pass env:IMA_KEY_PASSWORD --key-pass env:IMA_KEY_PASSWORD --out "$apk" "$dir/aligned.apk"
           unset IMA_KEY_PASSWORD
           "$signer" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/ima-download/signing-certificate.txt"
-          actual="$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print tolower($2)}' "$RUNNER_TEMP/ima-download/signing-certificate.txt")"
-          test "$actual" = "$expected"
+          # apksigner output varies by build-tools version and signing scheme.
+          # Accept known signer certificate labels, but never a different or missing digest.
+          grep -Fxq 'Number of signers: 1' "$RUNNER_TEMP/ima-download/signing-certificate.txt" || { echo "Expected exactly one APK signer."; exit 1; }
+          actual="$(awk -F': ' '/^(Signer #[0-9]+|V[0-9]+(\.[0-9]+)* Signer):? certificate SHA-256 digest: /{print tolower($NF)}' "$RUNNER_TEMP/ima-download/signing-certificate.txt" | sort -u)"
+          [[ "$actual" =~ ^[a-f0-9]{64}$ ]] && test "$actual" = "$expected" || { echo "APK signing certificate missing or does not match the permanent pin."; exit 1; }
+          echo "PASS: APK signed with the pinned permanent certificate."
           "$aligner" -c -P 16 4 "$apk"
           cd "$RUNNER_TEMP/ima-download"
           sha256sum InMyAbsence.apk > SHA256SUMS.txt
