@@ -1,0 +1,94 @@
+name: In My Absence one-time signing bootstrap
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type CREATE_DEDICATED_KEY to generate the only product signer'
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: ima-permanent-key-bootstrap
+  cancel-in-progress: false
+jobs:
+  create-and-store:
+    if: github.repository == 'Coolkama/StillHere' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.actor == 'Coolkama' && inputs.confirmation == 'CREATE_DEDICATED_KEY'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Create permanent encrypted key and configure signing secrets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOOTSTRAP_TOKEN: ${{ secrets.IMA_BOOTSTRAP_TOKEN }}
+          IMA_KEY_PASSWORD: ${{ secrets.IMA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          repo=Coolkama/StillHere
+          tag=ima-private-signing-backup
+          command -v keytool >/dev/null
+          command -v gh >/dev/null
+          test -n "$BOOTSTRAP_TOKEN" || { echo 'Missing IMA_BOOTSTRAP_TOKEN.'; exit 1; }
+          if [[ ${#IMA_KEY_PASSWORD} -lt 24 || "$IMA_KEY_PASSWORD" == *$'\n'* || "$IMA_KEY_PASSWORD" == *$'\r'* ]]; then
+            echo 'Use a unique password of at least 24 characters, saved in your password manager.'; exit 1
+          fi
+          # Metadata only. Check all three fences before creating anything.
+          names="$(GH_TOKEN="$BOOTSTRAP_TOKEN" gh secret list --repo "$repo" --json name --jq '.[].name')"
+          vars="$(GH_TOKEN="$BOOTSTRAP_TOKEN" gh variable list --repo "$repo" --json name --jq '.[].name')"
+          if grep -qx IMA_KEYSTORE_B64 <<<"$names" || grep -qx IMA_CERT_SHA256 <<<"$vars"; then
+            echo 'A signer or certificate pin already exists. Refusing to replace it.'; exit 1
+          fi
+          grep -qx IMA_KEY_PASSWORD <<<"$names"
+          grep -qx IMA_BOOTSTRAP_TOKEN <<<"$names"
+          tags="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].tag_name')"
+          if grep -qx "$tag" <<<"$tags"; then
+            echo 'Existing signing backup found. Stop and recover that key; do not regenerate.'; exit 1
+          fi
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          key="$dir/InMyAbsence-release-backup.p12"
+          cert="$dir/InMyAbsence-public-cert.der"
+          keytool -genkeypair -keystore "$key" -storetype PKCS12 -alias inmyabsence \
+            -keyalg RSA -keysize 3072 -validity 10000 \
+            -storepass:env IMA_KEY_PASSWORD -keypass:env IMA_KEY_PASSWORD \
+            -dname 'CN=In My Absence Android Signing'
+          keytool -exportcert -keystore "$key" -storetype PKCS12 -alias inmyabsence \
+            -storepass:env IMA_KEY_PASSWORD -file "$cert"
+          sha256="$(sha256sum "$cert" | cut -d' ' -f1)"
+          sha1="$(sha1sum "$cert" | cut -d' ' -f1)"
+          [[ "$sha256" =~ ^[0-9a-f]{64}$ && "$sha1" =~ ^[0-9a-f]{40}$ ]]
+          printf 'Public certificate SHA-256: %s\nPublic certificate SHA-1: %s\n' "$sha256" "$sha1" > "$dir/signing-certificate.txt"
+          (cd "$dir"; sha256sum InMyAbsence-release-backup.p12 > SHA256SUMS.txt)
+          # An encrypted PKCS12 backup in an owner-accessible DRAFT only.
+          # Never publish this release. Delete it after backing up independently.
+          gh release create "$tag" "$key" "$dir/signing-certificate.txt" "$dir/SHA256SUMS.txt" \
+            --repo "$repo" --target "$GITHUB_SHA" --draft --prerelease \
+            --title 'PRIVATE SIGNING BACKUP — NEVER PUBLISH' \
+            --notes 'Encrypted permanent signing key. Download the .p12 to independent secure storage and retain the password separately. Never publish this draft. Delete the draft only after backup is verified. If bootstrap failed, recover this exact key; never regenerate.'
+          # Assert backup exists, is still draft, and contains the encrypted key asset.
+          draft="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "ima-private-signing-backup") | .draft')"
+          assets="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "ima-private-signing-backup") | .assets[].name')"
+          test "$draft" = true
+          grep -qx InMyAbsence-release-backup.p12 <<<"$assets"
+          # Only the narrowly scoped, expiring owner token has write-to-secrets capability.
+          # Base64 stays on stdin; GitHub CLI encrypts it locally.
+          base64 -w 0 "$key" | GH_TOKEN="$BOOTSTRAP_TOKEN" gh secret set IMA_KEYSTORE_B64 --repo "$repo"
+          GH_TOKEN="$BOOTSTRAP_TOKEN" gh variable set IMA_CERT_SHA256 --repo "$repo" --body "$sha256"
+          names="$(GH_TOKEN="$BOOTSTRAP_TOKEN" gh secret list --repo "$repo" --json name --jq '.[].name')"
+          grep -qx IMA_KEYSTORE_B64 <<<"$names"
+          pin="$(GH_TOKEN="$BOOTSTRAP_TOKEN" gh variable get IMA_CERT_SHA256 --repo "$repo" --json value --jq .value)"
+          test "$pin" = "$sha256"
+          GH_TOKEN="$BOOTSTRAP_TOKEN" gh secret delete IMA_BOOTSTRAP_TOKEN --repo "$repo"
+          unset BOOTSTRAP_TOKEN IMA_KEY_PASSWORD
+          {
+            echo '## Permanent signer configured'
+            echo 'Download the password-encrypted backup from the **PRIVATE SIGNING BACKUP — NEVER PUBLISH** draft. Store it independently and retain the password separately. Delete that draft after verifying backup. Revoke the temporary fine-grained token in your account settings.'
+            echo
+            printf 'Public SHA-1 (Android OAuth registration): %s\n\n' "$sha1"
+            printf 'Public SHA-256 certificate pin: %s\n' "$sha256"
+            echo 'No APK has been built or published by this workflow.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo 'PASS: permanent signer, certificate pin and backup draft created; bootstrap token secret deleted.'
