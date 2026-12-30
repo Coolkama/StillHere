@@ -49,7 +49,7 @@ public sealed class MainActivity : Activity
         Add(layout,"Verify installed backend",()=>Run("VERIFY"));
         Add(layout,"Upgrade backend to v2",()=>Confirm("Upgrade?","The app will update the recorded test project only and keep its existing public endpoint address.",()=>Run("UPGRADE")));
         Add(layout,"Rollback to v1",()=>Confirm("Rollback?","The existing test deployment will point back to its verified original version. No new project or deployment.",()=>Run("ROLLBACK")));
-        Add(layout,"Open Google Apps Script settings",()=>StartActivity(new Intent(Intent.ActionView,Android.Net.Uri.Parse("https://script.google.com/home/usersettings"))));
+        Add(layout,"Open Google Apps Script settings",()=>StartActivity(new Intent(Intent.ActionView,global::Android.Net.Uri.Parse("https://script.google.com/home/usersettings"))));
         Add(layout,"Copy redacted diagnostics",Copy);
         Refresh();
     }
@@ -63,8 +63,8 @@ public sealed class MainActivity : Activity
     }
     void Add(LinearLayout parent,string title,Action action)
     {
-        var b=new Button(this){Text=title,AllCaps=false,TextSize=16};
-        b.SetTextColor(Color.ParseColor("#214638"));
+        var b=new Button(this){Text=title,TextSize=16};
+        b.SetAllCaps(false); b.SetTextColor(Color.ParseColor("#214638"));
         var p=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent);
         p.BottomMargin=Dp(9);parent.AddView(b,p);
         b.Click+=(_,_)=>action();buttons.Add(b);
@@ -101,7 +101,7 @@ public sealed class MainActivity : Activity
             state.AuthSilent,state.AuthInteractive,state.Verified,projectRecorded=state.ScriptId.Length>0,
             deploymentRecorded=state.DeploymentId.Length>0,realDeliveryEnabled=false,realMonitoringEnabled=false},
             new JsonSerializerOptions{WriteIndented=true});
-        var clipboard=(Android.Content.ClipboardManager)GetSystemService(ClipboardService)!;
+        var clipboard=(global::Android.Content.ClipboardManager)GetSystemService(ClipboardService)!;
         clipboard.PrimaryClip=ClipData.NewPlainText("Redacted diagnostics",json);
         Toast.MakeText(this,"Diagnostics copied",ToastLength.Short)!.Show();
     }
