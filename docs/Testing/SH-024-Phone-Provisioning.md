@@ -1,6 +1,6 @@
 # SH-024A — phone-only backend provisioning and updates
 
-Date: 30 December 2026 (Europe/London). Status: APK build PASS; Android OAuth client registration, device and Google API evidence pending.
+Date: 30 December 2026 (Europe/London). Status: SH-024A bounded live Android OAuth, creation, deployment, in-place upgrade and deployment rollback PASS; cleanup, production lifecycle and actual APK upgrade remain open.
 
 Owner requested an Android-only setup/maintenance path to remove the PC and desktop OAuth JSON dependency. Shift this bounded portion of SH-024 ahead of the SH-023 connected-device phase; retain existing Google test backend unchanged. The test registers an Android OAuth client (package name + exact signing SHA-1) under the existing provisioning-test Google Cloud project, not a new billable project. Google management grants are reused where available; account-level Apps Script API toggle is still a manual precondition, and production Google verification/client registration remain open.
 
@@ -31,3 +31,7 @@ Owner supplied redacted SH-024A diagnostics: `Status=CREATED_VERIFIED`, `Pending
 ## Live phone-only in-place upgrade
 
 Owner supplied diagnostics `Status=UPGRADED_SAME_URL`, `Pending=""`, `Active=2`, `AuthSilent=3`, `AuthInteractive=1`, `Verified=3`, project/deployment recorded true, real delivery/monitoring false. PASS: Android obtained existing Google grants without another prompt, verified current test source/deployment and anonymous health, uploaded v2 source, created an immutable second version, updated the original deployment in-place and validated unchanged deployment ID and URL plus v2 health. No desktop workflow, new deployment or real activity used. Next verify after reopening, roll back the same deployment to v1, and verify again. HEAD remains v2 on deployment-only rollback; no triggers exist in SH-024A. Actual APK upgrade, production migration and recovery remain open.
+
+## Live phone-only rollback — bounded SH-024A PASS
+
+Owner supplied `Status=ROLLED_BACK_SAME_URL`, `Pending=""`, `Active=1`, `AuthSilent=5`, `AuthInteractive=1`, `Verified=6`, project/deployment recorded true, real delivery/monitoring false. The app verified the upgraded deployment, verified the original immutable version, repointed the existing deployment back to v1, checked unchanged deployment ID/URL/access and anonymously received v1 health. Five subsequent silent authorisations and one initial interactive request reported. Bounded Android-only management PASS: no desktop JSON or PC required; no new deployment in upgrade/rollback. HEAD intentionally still contains v2, so this does not prove rollback of trigger-executed HEAD, real data migrations, interrupted-write recovery or actual Android APK-to-APK upgrade. Keep the isolated phone-owned script and test OAuth registration for now; cleanup requires owner-approved inspection and is not yet demonstrated. Existing earlier test backend was not targeted.
