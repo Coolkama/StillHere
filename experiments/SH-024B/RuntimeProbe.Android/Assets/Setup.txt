@@ -1,0 +1,20 @@
+<!doctype html><html><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:16px system-ui;background:#eef5f0;color:#214638;margin:0;padding:16px}main{max-width:620px;margin:20px auto;background:white;border:1px solid #c6dacf;border-radius:15px;padding:22px}h1{font-size:25px}p{line-height:1.45}button,input{font:inherit;box-sizing:border-box;width:100%;padding:13px;border-radius:9px;border:1px solid #a7c1b2;margin:5px 0}button{color:white;background:#315e4f}button:disabled{opacity:.45}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf4ef;padding:12px;border-radius:8px}section[hidden]{display:none}</style></head>
+<body><main><h1>In My Absence</h1><p>Private connection test. Create one owner-only folder and a tiny synthetic file. We check permission to send email and run scheduled tasks, but no email will be sent and no task will be created.</p>
+<button id="create" disabled>Create private test storage</button>
+<section id="pairArea" hidden><p>Paste the pairing key copied from your Android test app. Do not share it in chat or screenshots.</p><input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Pairing key"><button id="pair">Pair this phone</button></section>
+<button id="arm" disabled>Arm a simulated pending marker</button>
+<button id="revoke" disabled>Revoke test phone permanently</button>
+<button id="status">Check status</button><pre id="result" role="status">Checking access…</pre></main>
+<script>
+const el=id=>document.getElementById(id);
+function busy(){['create','pair','arm','revoke','status'].forEach(id=>el(id).disabled=true);}
+function show(r){el('result').textContent=JSON.stringify(r,null,2);el('create').disabled=r.status!=='READY_FOR_STORAGE';el('pairArea').hidden=r.status!=='READY_TO_PAIR';el('pair').disabled=r.status!=='READY_TO_PAIR';el('arm').disabled=r.status!=='PAIRED'||r.marker!=='IDLE';el('revoke').disabled=r.status!=='PAIRED';el('status').disabled=false;}
+function failure(){el('key').value='';el('result').textContent='Request failed or outcome uncertain. Check status before trying again.';el('status').disabled=false;}
+function runner(){busy();return google.script.run.withSuccessHandler(show).withFailureHandler(failure);}
+el('create').onclick=()=>runner().createStorage();
+el('pair').onclick=()=>{let k=el('key').value.trim();el('key').value='';runner().pairPhone(k);k='';};
+el('arm').onclick=()=>{if(confirm('Arm one inert marker? No emails or triggers.'))runner().armMarker();};
+el('revoke').onclick=()=>{if(confirm('Permanently revoke this disposable test credential?'))runner().revokePhone();};
+el('status').onclick=()=>runner().getStatus();runner().getStatus();
+</script></body></html>

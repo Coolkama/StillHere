@@ -1,0 +1,58 @@
+const STAGE = 'SH-024B';
+const PREFIX = 'IMA24B_';
+const FOLDER = 'In My Absence SH-024B Test Storage';
+const FILE = 'SH-024B-synthetic.txt';
+const MIME = 'application/vnd.google-apps.folder';
+const DUMMY = 'In My Absence SH-024B synthetic storage fixture.';
+const TOLERANCE = 300000;
+const MAX_AGE = 86400000;
+function props_(){return PropertiesService.getScriptProperties();}
+function owner_(){
+  const a=Session.getActiveUser().getEmail(), b=Session.getEffectiveUser().getEmail();
+  if(!a || a!==b)throw new Error('OWNER_REQUIRED');
+  return a;
+}
+function eq_(a,b){
+  if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;
+  let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;
+}
+function hmac_(text,key){return Utilities.base64Encode(Utilities.computeHmacSha256Signature(text,key,Utilities.Charset.UTF_8));}
+function ownerHash_(email){return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,email,Utilities.Charset.UTF_8));}
+function inspection_(id,name,type,parent,email){
+  if(!id)return false;
+  const f=Drive.Files.get(id,{fields:'id,name,mimeType,ownedByMe,owners(me,emailAddress),parents,trashed,appProperties'});
+  const ps=Drive.Permissions.list(id,{fields:'nextPageToken,permissions(type,role)',pageSize:100});
+  const list=ps.permissions||[], owners=f.owners||[], parents=f.parents||[];
+  return f.id===id&&f.name===name&&f.mimeType===type&&f.ownedByMe===true&&f.trashed===false&&
+    owners.length===1&&owners[0].me===true&&(!owners[0].emailAddress||owners[0].emailAddress===email)&&
+    parents.length===1&&(parent===null||parents[0]===parent)&&f.appProperties&&f.appProperties.StillHereTest===STAGE&&
+    !ps.nextPageToken&&list.length===1&&list[0].type==='user'&&list[0].role==='owner';
+}
+function storage_(p,email){
+  if(p.getProperty(PREFIX+'STORAGE')!=='CREATED')return false;
+  const folder=p.getProperty(PREFIX+'FOLDER'),file=p.getProperty(PREFIX+'FILE');
+  return inspection_(folder,FOLDER,MIME,null,email)&&inspection_(file,FILE,'text/plain',folder,email);
+}
+function state_(p){
+  const raw=p.getProperty(PREFIX+'LEDGER');
+  return raw?JSON.parse(raw):{lastId:'',lastObserved:0,accepted:0,marker:'IDLE',armedAt:0,cancellations:0};
+}
+function putState_(p,s){p.setProperty(PREFIX+'LEDGER',JSON.stringify(s));}
+function snapshot_(p,email){
+  const s=state_(p), triggerCount=ScriptApp.getProjectTriggers().length;
+  const quota=MailApp.getRemainingDailyQuota();
+  const storedOwner=p.getProperty(PREFIX+'OWNER');
+  const ownerMatches=!!email&&(!storedOwner||eq_(storedOwner,ownerHash_(email)));
+  return {stage:STAGE,status:'READY',ownerIdentityAvailable:!!email,ownerMatches,
+    mailQuotaAvailable:quota>0,triggerCount,storageVerified:ownerMatches&&storage_(p,email),
+    paired:!!p.getProperty(PREFIX+'KEY'),revoked:p.getProperty(PREFIX+'REVOKED')==='YES',
+    storageState:p.getProperty(PREFIX+'STORAGE')||'EMPTY',marker:s.marker,armedAt:s.armedAt,
+    accepted:s.accepted,lastObserved:s.lastObserved,cancellations:s.cancellations,
+    realDeliveryEnabled:false,realMonitoringEnabled:false};
+}
+function locked_(fn){
+  const l=LockService.getScriptLock();
+  if(!l.tryLock(10000))throw new Error('BUSY');
+  try{return fn();}finally{l.releaseLock();}
+}
+function json_(value){return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);}

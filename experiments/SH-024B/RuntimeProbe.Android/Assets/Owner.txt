@@ -1,0 +1,63 @@
+function doGet(){
+  owner_();
+  return HtmlService.createHtmlOutputFromFile('Setup').setTitle('In My Absence — private connection test');
+}
+function getStatus(){
+  try{
+    const email=owner_(),p=props_();
+    const r=snapshot_(p,email);
+    if(!r.ownerMatches||r.triggerCount!==0){r.status='BLOCKED';return r;}
+    if(r.revoked){r.status='REVOKED';return r;}
+    if(r.storageState==='EMPTY'){
+      Drive.Files.list({q:"trashed = false and appProperties has { key='StillHereTest' and value='SH-024B' }",fields:'files(id),nextPageToken',pageSize:1});
+      r.status='READY_FOR_STORAGE';
+    }else if(!r.storageVerified)r.status='STORAGE_UNVERIFIED';
+    else r.status=r.paired?'PAIRED':'READY_TO_PAIR';
+    return r;
+  }catch(e){return {stage:STAGE,status:'RUNTIME_PERMISSION_OR_SERVICE_REQUIRED',realDeliveryEnabled:false,realMonitoringEnabled:false};}
+}
+function createStorage(){
+  return locked_(()=>{
+    const email=owner_(),p=props_(),r=getStatus();
+    if(r.status!=='READY_FOR_STORAGE')return r;
+    p.setProperties({[PREFIX+'STORAGE']:'CREATING',[PREFIX+'OWNER']:ownerHash_(email)});
+    try{
+      const folder=Drive.Files.create({name:FOLDER,mimeType:MIME,appProperties:{StillHereTest:STAGE}},null,{fields:'id',ignoreDefaultVisibility:true});
+      if(!folder.id)throw new Error('FOLDER_ID');
+      p.setProperty(PREFIX+'FOLDER',folder.id);
+      if(!inspection_(folder.id,FOLDER,MIME,null,email))throw new Error('FOLDER_PRIVACY');
+      const file=Drive.Files.create({name:FILE,mimeType:'text/plain',parents:[folder.id],appProperties:{StillHereTest:STAGE}},Utilities.newBlob(DUMMY,'text/plain',FILE),{fields:'id',ignoreDefaultVisibility:true});
+      if(!file.id)throw new Error('FILE_ID');
+      p.setProperty(PREFIX+'FILE',file.id);
+      if(!inspection_(file.id,FILE,'text/plain',folder.id,email))throw new Error('FILE_PRIVACY');
+      p.setProperty(PREFIX+'STORAGE','CREATED');
+    }catch(e){p.setProperty(PREFIX+'STORAGE','FAILED_OR_UNKNOWN');}
+    return getStatus();
+  });
+}
+function pairPhone(key){
+  return locked_(()=>{
+    const p=props_(),r=getStatus();
+    if(r.status!=='READY_TO_PAIR')return r;
+    if(typeof key!=='string'||!/^[A-Za-z0-9+/]{43}=$/.test(key)||Utilities.base64Decode(key).length!==32)
+      return {stage:STAGE,status:'INVALID_PAIRING_INPUT'};
+    p.setProperty(PREFIX+'KEY',key);
+    return getStatus();
+  });
+}
+function armMarker(){
+  return locked_(()=>{
+    const p=props_(),r=getStatus(),s=state_(p);
+    if(r.status!=='PAIRED'||s.marker!=='IDLE')return r;
+    s.marker='ARMED';s.armedAt=Date.now();putState_(p,s);
+    return getStatus();
+  });
+}
+function revokePhone(){
+  return locked_(()=>{
+    owner_();const p=props_(),r=getStatus();
+    if(r.status!=='PAIRED')return r;
+    p.setProperty(PREFIX+'REVOKED','YES');
+    p.deleteProperty(PREFIX+'KEY');return getStatus();
+  });
+}
