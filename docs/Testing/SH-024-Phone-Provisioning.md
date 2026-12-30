@@ -1,6 +1,6 @@
 # SH-024A — phone-only backend provisioning and updates
 
-Date: 30 December 2026 (Europe/London). Status: source committed, APK build running; device and Google API evidence pending.
+Date: 30 December 2026 (Europe/London). Status: APK build PASS; Android OAuth client registration, device and Google API evidence pending.
 
 Owner requested an Android-only setup/maintenance path to remove the PC and desktop OAuth JSON dependency. Shift this bounded portion of SH-024 ahead of the SH-023 connected-device phase; retain existing Google test backend unchanged. The test registers an Android OAuth client (package name + exact signing SHA-1) under the existing provisioning-test Google Cloud project, not a new billable project. Google management grants are reused where available; account-level Apps Script API toggle is still a manual precondition, and production Google verification/client registration remain open.
 
@@ -15,3 +15,7 @@ Acceptance:
 - No actual phone APK build success, OAuth, provisioning, rollback or cleanup claimed until verified. SH-023 connected Android signed-device activity/outbox and SH-024 remaining lifecycle tests are still open.
 
 References: [Google Android OAuth client registration](https://developers.google.com/workspace/guides/create-credentials), [AuthorizationClient permission reuse](https://developers.google.com/android/reference/com/google/android/gms/auth/api/identity/AuthorizationClient), [Apps Script source updates](https://developers.google.com/apps-script/api/reference/rest/v1/projects/updateContent), [deployment updates](https://developers.google.com/apps-script/api/reference/rest/v1/projects.deployments/update).
+
+## Build checkpoint — 30 December 2026
+
+PASS: [run 52756336936](https://github.com/Coolkama/StillHere/actions/runs/52756336936) from corrected commit `579458ea41e458a11f426678a33a343956caba3a`. Earlier run 52756090287 caught C# platform API namespace/Button binding differences; fixed. APK signed and v3 signature verified, normal Internet permission present; checks for broad contacts/SMS/microphone/location permissions passed. Draft [owner-accessible test release](https://github.com/Coolkama/StillHere/releases/tag/untagged-ec5e60f2f6ed882a432e) contains APK (27,140,438 bytes), checksum and public signer certificate report. Temporary signing SHA-1 `6D:08:AC:04:6B:BC:77:06:48:2E:74:01:EA:3E:24:43:B7:FB:C5:F5`. No secret APK signer retained. No Actions artifacts/cache or paid runners. No Google account action, app install or live backend test verified yet. Next create Android OAuth client in the existing provisioning test Cloud project with package `com.coolkama.inmyabsence.provisioningprobe` and exact SHA-1, then install and run the permission check. This is developer-only registration; OAuth verification and production credentials are distinct. Do not publish the draft.
