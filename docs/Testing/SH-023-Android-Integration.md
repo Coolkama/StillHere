@@ -2,7 +2,7 @@
 
 **Product:** In My Absence (formerly StillHere)  
 **Plan date:** 29 December 2026 (Europe/London)  
-**Status:** Phase 1 local-only APK build PASS (29 December 2026); on-device testing, live Android endpoint and pairing remain pending.  
+**Status:** Phase 1 local-only APK build and initial on-device tests PASS on Samsung S25 Ultra (29–30 December 2026); bounded recovery and initial battery observation satisfactory. Phase 2 phone endpoint, pairing, offline authenticated transport, cancellation and cleanup pending. Multi-device, power saver and additional contact edge cases remain open.  
 **Prerequisites:** Combined backend probe PASS; original public/private deployments and paired desktop test preserved; no real delivery or monitoring. See [integrated probe](Integrated-Backend-Probe.md).
 
 ## Purpose and boundaries
