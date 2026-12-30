@@ -1,0 +1,18 @@
+name: IMA hosted runner allocation check
+on:
+  push:
+    branches: [diagnostics/ima-runner-queue-20261230]
+permissions: {}
+jobs:
+  runner-24:
+    if: github.repository == 'Coolkama/StillHere' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "Ubuntu 24.04 standard hosted runner allocated; no checkout, secrets or artifacts."
+  runner-22:
+    if: github.repository == 'Coolkama/StillHere' && github.event.repository.private == false
+    runs-on: ubuntu-22.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "Ubuntu 22.04 standard hosted runner allocated; no checkout, secrets or artifacts."
