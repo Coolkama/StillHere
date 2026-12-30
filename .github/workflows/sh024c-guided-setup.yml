@@ -1,0 +1,73 @@
+name: SH-024C guided setup probe
+on:
+  push:
+    branches:
+      - experiments/sh-024c-guided-setup
+    paths:
+      - 'experiments/SH-024C/BUILD_REQUEST.md'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: sh024c-guided-setup
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.repository == 'Coolkama/StillHere' && github.event.repository.private == false && github.ref == 'refs/heads/experiments/sh-024c-guided-setup'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Select installed stable .NET 10 SDK (not runner previews)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(dotnet --list-sdks | awk '$1 ~ /^10\.[0-9]+\.[0-9]+$/ {print $1}' | sort -V | tail -n 1)"
+          test -n "$sdk"
+          printf '{"sdk":{"version":"%s","rollForward":"disable","allowPrerelease":false}}\n' "$sdk" > global.json
+          dotnet --version
+      - name: Install Android workload (standard public runner only)
+        run: dotnet workload install android --skip-manifest-update
+      - name: Test bounded Apps Script protocol
+        run: node experiments/SH-024C/protocol.test.cjs
+      - name: Install Android build dependencies
+        run: dotnet build experiments/SH-024C/AutoSetup.Android/AutoSetup.Android.csproj -t:InstallAndroidDependencies -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AcceptAndroidSdkLicenses=True
+      - name: Build signed isolated provisioning APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          signing_dir="$(mktemp -d)"
+          trap 'rm -rf "$signing_dir"' EXIT
+          pass="$(openssl rand -hex 24)"
+          echo "::add-mask::$pass"
+          keytool -genkeypair -keystore "$signing_dir/probe.keystore" -storepass "$pass" -keypass "$pass" -alias sh024cprobe -keyalg RSA -keysize 2048 -validity 365 -dname "CN=SH-024C temporary development probe" -storetype PKCS12
+          dotnet publish experiments/SH-024C/AutoSetup.Android/AutoSetup.Android.csproj -c Release -f net10.0-android -p:AndroidPackageFormats=apk -p:RuntimeIdentifier=android-arm64 -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$signing_dir/probe.keystore" -p:AndroidSigningKeyAlias=sh024cprobe -p:AndroidSigningKeyPass="$pass" -p:AndroidSigningStorePass="$pass"
+          mkdir -p "${RUNNER_TEMP}/sh024c-download"
+          mapfile -t apks < <(find experiments/SH-024C/AutoSetup.Android/bin/Release -type f -name '*-Signed.apk' | sort)
+          if [ "${#apks[@]}" -eq 0 ]; then echo "No signed APK"; exit 1; fi
+          apk="${apks[0]}"
+          dest="$RUNNER_TEMP/sh024c-download/InMyAbsence-SH024C-Guided-Setup-Probe.apk"
+          cp "$apk" "$dest"
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$signer"
+          "$signer" verify --verbose --print-certs "$dest" | tee "$RUNNER_TEMP/sh024c-download/signing-certificate.txt"
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$aapt"
+          "$aapt" dump permissions "$dest" | tee "$RUNNER_TEMP/sh024c-permissions.txt"
+          grep -q "android.permission.INTERNET" "$RUNNER_TEMP/sh024c-permissions.txt"
+          if grep -Eq "android.permission.(READ_CONTACTS|SEND_SMS|RECORD_AUDIO|ACCESS_FINE_LOCATION|PACKAGE_USAGE_STATS)" "$RUNNER_TEMP/sh024c-permissions.txt"; then echo "Unexpected sensitive permission"; exit 1; fi
+          cd "$RUNNER_TEMP/sh024c-download"
+          sha256sum InMyAbsence-SH024C-Guided-Setup-Probe.apk > SHA256SUMS.txt
+      - name: Create owner-accessible draft test release (no Actions artifacts or cache)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="sh024c-probe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" "$RUNNER_TEMP/sh024c-download/InMyAbsence-SH024C-Guided-Setup-Probe.apk" "$RUNNER_TEMP/sh024c-download/SHA256SUMS.txt" "$RUNNER_TEMP/sh024c-download/signing-certificate.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "SH-024C guided setup probe" --notes "Internal experiment only. Google OAuth management, owner-only runtime/storage and automatic commitment-bound pairing test. No actual messages, embedded credentials, triggers or delivery. Register the Android OAuth client with package com.coolkama.inmyabsence.autosetupprobe and this APK signing SHA-1. A fresh temporary signing key was used, not retained. Do not publish as a product release."

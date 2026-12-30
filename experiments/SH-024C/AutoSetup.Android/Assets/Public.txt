@@ -1,0 +1,47 @@
+function doGet(){return json_({stage:STAGE,status:'HEALTH',realDeliveryEnabled:false,realMonitoringEnabled:false});}
+function deny_(){return json_({stage:STAGE,success:false,error:'UNAUTHORIZED'});}
+function signed_(key,nonce,data){
+  const payload=JSON.stringify(data);
+  return json_({stage:STAGE,nonce,payload,signature:hmac_('response\n'+nonce+'\n'+payload,key)});
+}
+function enrolledKey_(secret){return hmac_('SH-024C device key v1',secret);}
+function enrol_(q){
+  if(Object.keys(q).sort().join(',')!=='nonce,operation,secret'||typeof q.secret!=='string'||
+    !/^[A-Za-z0-9+/]{43}=$/.test(q.secret)||Utilities.base64Decode(q.secret).length!==32||
+    typeof q.nonce!=='string'||!/^[a-f0-9]{32}$/.test(q.nonce)||!eq_(digest_(q.secret),ENROL_COMMITMENT))return deny_();
+  return locked_(()=>{
+    const p=props_(),email=Session.getEffectiveUser().getEmail(),r=snapshot_(p,email);
+    if(!r.approved||!ready_(r)||Date.now()>ENROL_DEADLINE)return deny_();
+    const derived=enrolledKey_(q.secret),existing=p.getProperty(PREFIX+'KEY');
+    if(existing&&!eq_(existing,derived))return deny_();
+    if(!existing&&p.getProperty(PREFIX+'ENROLLED')==='YES')return deny_();
+    if(!existing)p.setProperties({[PREFIX+'KEY']:derived,[PREFIX+'ENROLLED']:'YES'});
+    // The one-time enrolment secret is not persisted or echoed; only the derived device key.
+    return signed_(derived,q.nonce,{stage:STAGE,success:true,status:existing?'ALREADY_PAIRED':'PAIRED',realDeliveryEnabled:false,realMonitoringEnabled:false});
+  });
+}
+function doPost(e){
+  try{
+    const raw=e&&e.postData&&e.postData.contents;
+    if(typeof raw!=='string'||raw.length>4096)return deny_();
+    const q=JSON.parse(raw);
+    if(!q||typeof q!=='object')return deny_();
+    if(q.operation==='enrol')return enrol_(q);
+    if(Object.keys(q).sort().join(',')!=='nonce,operation,payload,signature,timestamp'||q.operation!=='status'||
+       q.payload!=='{}'||!Number.isSafeInteger(q.timestamp)||Math.abs(Date.now()-q.timestamp)>TOLERANCE||
+       typeof q.nonce!=='string'||!/^[a-f0-9]{32}$/.test(q.nonce)||typeof q.signature!=='string'||!/^[A-Za-z0-9+/]{43}=$/.test(q.signature))return deny_();
+    const p=props_(),key=p.getProperty(PREFIX+'KEY');
+    if(!key||p.getProperty(PREFIX+'REVOKED')==='YES'||!eq_(hmac_(q.operation+'\n'+q.timestamp+'\n'+q.nonce+'\n'+q.payload,key),q.signature))return deny_();
+    return locked_(()=>{
+      const now=Date.now();
+      if(!eq_(p.getProperty(PREFIX+'KEY'),key)||Math.abs(now-q.timestamp)>TOLERANCE)return deny_();
+      const r=snapshot_(p,Session.getEffectiveUser().getEmail());
+      if(!r.approved||!ready_(r))return deny_();
+      const nkey=PREFIX+'NONCES',nonces=JSON.parse(p.getProperty(nkey)||'{}');
+      Object.keys(nonces).filter(n=>nonces[n]<now).forEach(n=>delete nonces[n]);
+      if(nonces[q.nonce]||Object.keys(nonces).length>=64)return deny_();
+      nonces[q.nonce]=q.timestamp+TOLERANCE;p.setProperty(nkey,JSON.stringify(nonces));
+      return signed_(key,q.nonce,Object.assign(r,{success:true,status:'CONNECTED'}));
+    });
+  }catch(e){return deny_();}
+}
