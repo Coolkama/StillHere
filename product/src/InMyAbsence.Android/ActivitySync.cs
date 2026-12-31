@@ -46,7 +46,7 @@ public static class ActivitySync
     }
     public static bool IsDeliveryMigrating(Context c)
     {
-        try{return (JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new InvalidOperationException()).DeliveryAwaitingConsent;}
+        try{return (JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new InvalidOperationException()).BlockingDeliverySync;}
         catch{return true;}
     }
     public static void ClearClosedHistory(Context c)
@@ -58,7 +58,7 @@ public static class ActivitySync
     {
         var b=JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new ProbeFailure("LOCAL_BACKEND_INVALID");
         var d=Device.Read(c);
-        if(b.CloseRequested||b.DeliveryAwaitingConsent||b.Status!="SETUP_COMPLETE"||b.AwaitingSetup||!b.DeploymentsVerified||b.Pending.Length>0||
+        if(b.CloseRequested||b.BlockingDeliverySync||b.Status!="SETUP_COMPLETE"||b.AwaitingSetup||!b.DeploymentsVerified||b.Pending.Length>0||
             !d.Connected||!d.NegativeTests||!KeyVault.IsDeviceKey(c)||!Transport.IsEndpoint(b.PublicUrl,b.PublicId))
             throw new ProbeFailure("VERIFY_CONNECTION_FIRST");
         return b;
@@ -228,4 +228,5 @@ public sealed class PreviewFlushWorker(Context context,WorkerParameters paramete
         catch{return Result.InvokeFailure();}
     }
 }
+
 

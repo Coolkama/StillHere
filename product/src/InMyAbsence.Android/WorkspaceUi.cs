@@ -15,7 +15,7 @@ public sealed partial class MainActivity
         Label(card,"Message storage",18,true);
         workspaceStatus=MutedLabel(card,"",13);
         MutedLabel(card,"Keep an encrypted copy of your test messages, selected files and release settings on your own Google account. Real delivery stays off.",13);
-        Add(card,"workspaceEnable","Connect message storage",()=>Confirm("Connect message storage?","An encrypted copy of your saved test messages, attachments and settings will be stored in your existing Google account. The service can access the key; this is not end-to-end encryption. Keep this installation. Recovery after uninstall is not yet supported. No emails or scheduled tasks will be created.",()=>RunWorkspaceSync(true)));
+        Add(card,"workspaceEnable","Finish account setup",()=>Confirm("Finish connecting your Google account?","Encrypted copies of your messages and files will be stored in your own Google account.",RunDeliverySetup));
         Add(card,"workspaceSync","Synchronise now",()=>RunWorkspaceSync(false));
         var test=Card(parent);
         Label(test,"Test your release process",18,true);
@@ -25,6 +25,8 @@ public sealed partial class MainActivity
         Add(test,"scheduleWarn","Simulate warning",()=>RunSchedulePreview("warning"));
         Add(test,"scheduleGrace","Simulate end of grace period",()=>RunSchedulePreview("grace"));
         Add(test,"scheduleStatus","Check release test",()=>RunSchedulePreview("status"));
+        // Individual backend timing tests remain in the automated suite, not normal setup.
+        test.Visibility=ViewStates.Gone;
     }
     void RefreshWorkspace()
     {
@@ -33,14 +35,14 @@ public sealed partial class MainActivity
             var s=WorkspaceSync.Read(this);
             workspaceStatus.Text=state.PublicRevision==0?
                 state.WorkspaceUpgradeRequested?"Message storage setup is saved. Continue when connected.":"Messages are saved on this phone.":
-                !s.Enabled?"Message storage is ready to connect.":
+                !s.Enabled?"Message storage will be enabled as part of account setup.":
                 s.Status=="CONFLICT"?"Google copy has changed unexpectedly. Local messages are safe. Do not replace the copy blindly.":
                 s.Status=="NEEDS_ATTENTION"?"Message storage needs attention. Your local messages remain saved.":
                 s.Status=="SYNCED"?"Last confirmed copy: "+ActivityEngine.Time(s.LastReceipt)+". New edits wait for synchronisation.":
                 "Messages saved on this phone; waiting for Google confirmation.";
-            buttons["workspaceEnable"].Visibility=state.PublicRevision==0||!s.Enabled?ViewStates.Visible:ViewStates.Gone;
-            buttons["workspaceEnable"].Text=state.WorkspaceUpgradeRequested?"Continue connecting message storage":"Connect message storage";
-            buttons["workspaceSync"].Visibility=state.PublicRevision>=1&&s.Enabled?ViewStates.Visible:ViewStates.Gone;
+            buttons["workspaceEnable"].Visibility=ViewStates.Gone;
+            buttons["workspaceEnable"].Text="Finish account setup";
+            buttons["workspaceSync"].Visibility=state.PublicRevision>=1&&s.Enabled&&s.Status!="SYNCED"&&!state.BlockingDeliverySync?ViewStates.Visible:ViewStates.Gone;
             foreach(var k in new[]{"workspaceEnable","workspaceSync","scheduleStart","scheduleWarn","scheduleGrace","scheduleStatus"})
                 buttons[k].Enabled=!busy&&!state.CloseRequested&&(k.StartsWith("workspace")||(s.Enabled&&s.AckRevision>0));
         }catch{workspaceStatus.Text="Message storage needs attention.";}
@@ -51,20 +53,15 @@ public sealed partial class MainActivity
         busy=true;Refresh();
         try
         {
-            if(enable){state.WorkspaceUpgradeRequested=true;Save();}
-            if(state.PublicRevision==0)
-            {
-                if(!state.WorkspaceUpgradeRequested)return;
-                resumedWorkspaceUpgrade=true;
-                progress.Text="Connecting message storage…";
-                string token=await Authorize();
-                var api=new Provisioner(token,state,Save,s=>progress.Text=s,RefreshGoogleToken);
-                await api.UpgradeWorkspace();
-            }
+            if(!IntegratedDeploymentsReady){progress.Text="Finish account setup first.";return;}
             if(!WorkspaceSync.Read(this).Enabled)WorkspaceSync.Enable(this);
-            progress.Text="Synchronising your test messages…";
+            progress.Text="Synchronising your saved messages…";
             await WorkspaceSync.Flush(this,true);
             WorkspaceSync.Schedule(this);
+            if(state.DeliveryAwaitingConsent&&IsWorkspaceCurrent()){
+                try{await CheckIntegratedAccessCore();}
+                catch(Exception e){RecordDeliveryFailure(e);return;}
+            }
             progress.Text="";
         }
         catch{progress.Text="Message storage could not finish connecting. Your saved messages are unchanged. Setup will resume when reopened.";}
@@ -95,3 +92,4 @@ public sealed partial class MainActivity
         RefreshWorkspace();
     }
 }
+

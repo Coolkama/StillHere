@@ -1,0 +1,218 @@
+// Integrated encrypted workspace reader and delivery engine.
+// The released preview permits only an explicitly confirmed test to the account
+// owner. Live monitoring/real recipient transport remain hard-disabled.
+const LIVE_DELIVERY_ENABLED=false;
+const DELIVERY_MAX_BODY=12000;
+function deliveryDecrypt_(packed,key,expectedTag){
+  if(packed.length<28||packed.length>WS_MAX)throw Error('DELIVERY_CIPHER_SIZE');
+  const bits=b=>sjcl.codec.base64.toBits(Utilities.base64Encode(b));
+  const raw=sjcl.codec.base64.toBits(key);
+  const derive=label=>new sjcl.misc.hmac(raw).encrypt(sjcl.codec.utf8String.toBits(label));
+  const aes=new sjcl.cipher.aes(derive('IMA workspace encryption v1'));
+  const plain=sjcl.mode.gcm.decrypt(aes,sjcl.bitArray.concat(bits(packed.slice(28)),bits(packed.slice(12,28))),
+       bits(packed.slice(0,12)),sjcl.codec.utf8String.toBits('IMA workspace v1'),128);
+  const tag=sjcl.codec.hex.fromBits(new sjcl.misc.hmac(derive('IMA workspace content tag v1')).encrypt(plain));
+  if(!eq_(tag,expectedTag))throw Error('DELIVERY_CONTENT_TAG');
+  return JSON.parse(sjcl.codec.utf8String.fromBits(plain));
+}
+function deliveryAddress_(s){return typeof s==='string'&&s.length<=254&&/^[^\s,@<>;\r\n]+@[^\s,@<>;\r\n]+\.[^\s,@<>;\r\n]+$/.test(s);}
+function deliveryDays_(s){return s&&Number.isInteger(s.WarningDays)&&s.WarningDays>=1&&s.WarningDays<=365&&Number.isInteger(s.GraceDays)&&s.GraceDays>=1&&s.GraceDays<=365;}
+// Access diagnostic never returns raw provider bodies, tokens, file IDs or plaintext.
+function deliveryMedia_(id){
+  if(typeof id!=='string'||!/^[A-Za-z0-9_-]{10,200}$/.test(id))throw Error('DELIVERY_FILE_ID');
+  let response;
+  try{response=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media',
+    {method:'get',headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},followRedirects:false,muteHttpExceptions:true});}
+  catch(_){throw Error('DELIVERY_FETCH_PERMISSION_OR_NETWORK');}
+  const code=response.getResponseCode();
+  if(code!==200)throw Error('DELIVERY_MEDIA_HTTP_'+code);
+  return response.getBlob().getBytes();
+}
+function deliveryProbe_(p,email){
+  if(!storage_(p,email))throw Error('DELIVERY_STORAGE_UNVERIFIED');
+  const bytes=deliveryMedia_(p.getProperty(PREFIX+'FILE'));
+  // The private fixture is created only by our owner setup, its content is known.
+  const expected=Utilities.newBlob(DUMMY,'text/plain').getBytes();
+  if(bytes.length!==expected.length||wsDigest_(bytes)!==wsDigest_(expected))throw Error('DELIVERY_FIXTURE_CHECKSUM');
+}
+function deliveryReason_(e){
+  const m=e&&typeof e.message==='string'?e.message:'';
+  return /^(?:DELIVERY_(?:FILE_ID|STORAGE_UNVERIFIED|FETCH_PERMISSION_OR_NETWORK|FIXTURE_CHECKSUM|WORKSPACE_REQUIRED|READ_CHECKSUM|DECRYPT_FAILED|CONTENT_TAG|CIPHER_SIZE|SCHEMA|DRAFT_SCHEMA|CONTENT_SCHEMA|RECIPIENT_SCHEMA|ATTACHMENT_SCHEMA|ATTACHMENT_SIZE|ATTACHMENT_TOTAL|REVIEW_SCHEMA|CALENDAR)|DELIVERY_MEDIA_HTTP_[1-5][0-9]{2}|WORKSPACE_(?:IDENTITY|MISSING|UNVERIFIED))$/.test(m)?m:'DELIVERY_SERVICE_ERROR';
+}
+function deliveryWorkspace_(p,key,email){
+  const w=wsRead_(p,email);
+  if(!w.id||w.revision<1||!/^[A-Za-z0-9_-]{10,200}$/.test(w.id))throw Error('DELIVERY_WORKSPACE_REQUIRED');
+  const packed=deliveryMedia_(w.id);
+  if(packed.length!==w.size||wsDigest_(packed)!==w.digest)throw Error('DELIVERY_READ_CHECKSUM');
+  let envelope;
+  try{envelope=deliveryDecrypt_(packed,key,w.tag);}
+  catch(e){if(deliveryReason_(e)==='DELIVERY_CONTENT_TAG')throw e;throw Error('DELIVERY_DECRYPT_FAILED');}
+  const prefs=envelope.Preferences;
+  if(envelope.Version!==1||!Array.isArray(envelope.Drafts)||envelope.Drafts.length>20||!prefs||
+     !deliveryDays_(prefs.Schedule)||typeof prefs.TimeZoneId!=='string'||prefs.TimeZoneId.length>100||
+     !Number.isInteger(prefs.ReviewAfterDays)||prefs.ReviewAfterDays<0||prefs.ReviewAfterDays>3650)throw Error('DELIVERY_SCHEMA');
+  try{localDay_(Date.now(),prefs.TimeZoneId);}catch(_){throw Error('DELIVERY_CALENDAR');}
+  const reviewed=[],ids=new Set();
+  let attachmentTotal=0;
+  envelope.Drafts.forEach(d=>{
+    if(!d||typeof d.Id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(d.Id)||
+       ids.has(d.Id)||!Number.isInteger(d.Revision)||d.Revision<1||!Number.isSafeInteger(d.UpdatedAt)||d.UpdatedAt<=0||typeof d.Reviewed!=='boolean'||!d.Content)
+      throw Error('DELIVERY_DRAFT_SCHEMA');
+    ids.add(d.Id);
+    const c=d.Content,s=c.CustomSchedule||prefs.Schedule,files=c.Attachments||[];
+    if(!deliveryDays_(s)||typeof c.Subject!=='string'||c.Subject.length>200||/[\r\n]/.test(c.Subject)||
+       typeof c.Body!=='string'||c.Body.length>DELIVERY_MAX_BODY||!Array.isArray(c.Recipients)||c.Recipients.length>12||
+       !Array.isArray(files)||files.length>4)throw Error('DELIVERY_CONTENT_SCHEMA');
+    const seen=new Set();
+    c.Recipients.forEach(x=>{
+      if(!x||!deliveryAddress_(x.Email)||typeof x.Name!=='string'||x.Name.length>100||seen.has(x.Email.toLowerCase()))throw Error('DELIVERY_RECIPIENT_SCHEMA');
+      seen.add(x.Email.toLowerCase());
+    });
+    const attachments=files.map(f=>{
+      if(!f||typeof f.Name!=='string'||!f.Name||f.Name.length>200||/[\/\\\r\n\u0000-\u001f]/.test(f.Name)||
+         typeof f.Bytes!=='string'||f.Bytes.length>700000||!/^[A-Za-z0-9+/]+={0,2}$/.test(f.Bytes))throw Error('DELIVERY_ATTACHMENT_SCHEMA');
+      const b=Utilities.base64Decode(f.Bytes);if(!b.length||b.length>524288)throw Error('DELIVERY_ATTACHMENT_SIZE');
+      attachmentTotal+=b.length;if(attachmentTotal>2097152)throw Error('DELIVERY_ATTACHMENT_TOTAL');
+      return {name:f.Name,bytes:b};
+    });
+    if(d.Reviewed){
+      if(!c.Subject.trim()||!c.Body.trim()||!c.Recipients.length||!deliveryAddress_(prefs.WarningEmail))throw Error('DELIVERY_REVIEW_SCHEMA');
+      reviewed.push({id:d.Id,revision:d.Revision,updatedAt:d.UpdatedAt,subject:c.Subject,body:c.Body,to:c.Recipients.map(x=>x.Email),
+         attachments,warningDays:s.WarningDays,graceDays:s.GraceDays});
+    }
+  });
+  return {workspace:w,reviewed,prefs};
+}
+// Durable at-most-one attempt. A thrown or ambiguous mail response is not a
+// confirmed warning and is never automatically repeated.
+function deliveryMailOnce_(p,property,record,slot,message){
+  if(record[slot]&&record[slot].state==='SENT')return true;
+  if(record[slot]&&['SENDING','UNKNOWN'].includes(record[slot].state))return false;
+  record[slot]={state:'SENDING',at:Date.now()};p.setProperty(property,JSON.stringify(record));
+  const checked=JSON.parse(p.getProperty(property)||'null');
+  if(!checked||checked[slot].state!=='SENDING'||checked[slot].at!==record[slot].at)return false;
+  try{
+    MailApp.sendEmail(message);
+    record[slot]={state:'SENT',at:Date.now()};p.setProperty(property,JSON.stringify(record));
+    return true;
+  }catch(e){
+    record[slot].state='UNKNOWN';
+    // If this write also fails the persisted SENDING fence still blocks another send.
+    try{p.setProperty(property,JSON.stringify(record));}catch(_){}
+    return false;
+  }
+}
+function deliveryMail_(to,subject,body,attachments){
+  const message={to,subject,body};
+  if(attachments&&attachments.length)message.attachments=attachments.map(f=>Utilities.newBlob(f.bytes,'application/octet-stream',f.name));
+  return message;
+}
+function deliveryRedacted_(data,ledger){
+  const w=data.workspace;
+  return {deliveryProtocol:2,workspaceRevision:w.revision,workspaceTag:w.tag,readVerified:true,reviewedCount:data.reviewed.length,
+    testStatus:ledger&&ledger.revision===w.revision&&ledger.tag===w.tag?ledger.status:'NOT_RUN',
+    warningSent:!!(ledger&&ledger.revision===w.revision&&ledger.warning&&ledger.warning.state==='SENT'),
+    reminderSent:!!(ledger&&ledger.revision===w.revision&&ledger.reminder&&ledger.reminder.state==='SENT'),
+    messageSent:!!(ledger&&ledger.revision===w.revision&&ledger.message&&ledger.message.state==='SENT'),
+    realActivationAvailable:LIVE_DELIVERY_ENABLED,realDeliveryEnabled:false,realMonitoringEnabled:false};
+}
+function deliveryOperation_(p,key,q,r,now){
+  const email=Session.getEffectiveUser().getEmail();
+  let data;
+  try{data=deliveryWorkspace_(p,key,email);}
+  catch(e){
+    // Only a correctly authenticated caller, after the existing privacy checks,
+    // receives an allowlisted failure code; no sensitive exception text.
+    if(q.operation==='deliveryStatus')return signed_(key,q.nonce,Object.assign({},r,{success:true,status:'DELIVERY_NOT_READY',
+      deliveryProtocol:2,readVerified:false,reason:deliveryReason_(e),realActivationAvailable:false,realDeliveryEnabled:false,realMonitoringEnabled:false}));
+    return deny_();
+  }
+  const w=data.workspace;
+  const property=PREFIX+'DELIVERY_TEST';
+  let l=JSON.parse(p.getProperty(property)||'null');
+  const reply=()=>signed_(key,q.nonce,Object.assign({},r,deliveryRedacted_(data,l),{success:true,status:'DELIVERY_STATUS'}));
+  if(q.operation==='deliveryStatus')return reply();
+  const a=JSON.parse(q.payload);
+  if(!a||Object.keys(a).sort().join(',')!=='confirm,tag'||a.confirm!=='SEND_TEST_TO_ACCOUNT_OWNER'||a.tag!==w.tag||!data.reviewed.length||!deliveryAddress_(email))return deny_();
+  // A repeat tap or lost response can only return the existing test ledger.
+  if(l&&l.revision===w.revision&&l.tag===w.tag&&l.status!=='PREFLIGHT_FAILED'){
+    if(l.status==='RUNNING'){l.status='OUTCOME_UNKNOWN';p.setProperty(property,JSON.stringify(l));}
+    return reply();
+  }
+  const msg=data.reviewed[0];
+  const virtualLast=now-(msg.warningDays+1)*86400000;
+  if(scheduleEligibility_(msg,now,virtualLast,0,data.prefs.TimeZoneId)!=='WARNING_DUE')return deny_();
+  l={revision:w.revision,tag:w.tag,status:'PREFLIGHT_FAILED',warning:null,reminder:null,message:null};
+  if(MailApp.getRemainingDailyQuota()<3){p.setProperty(property,JSON.stringify(l));return reply();}
+  l.status='RUNNING';p.setProperty(property,JSON.stringify(l));
+  if(!deliveryMailOnce_(p,property,l,'warning',deliveryMail_(email,'In My Absence — test warning',
+      'This is a test of your warning email. In the live service a warning would give you the opportunity to check in. No release is active.',[]))){
+    l.status='OUTCOME_UNKNOWN';p.setProperty(property,JSON.stringify(l));return reply();}
+  const virtualWarning=now,virtualAfterGrace=now+(msg.graceDays+1)*86400000;
+  if(scheduleEligibility_(msg,virtualAfterGrace,virtualLast,virtualWarning,data.prefs.TimeZoneId)!=='ELIGIBLE_SIMULATION')throw Error('DELIVERY_GRACE');
+  if(!deliveryMailOnce_(p,property,l,'reminder',deliveryMail_(email,'In My Absence — test message reminder',
+      'This is a test of your message review reminder. You can update your messages whenever you need to.',[]))){
+    l.status='OUTCOME_UNKNOWN';p.setProperty(property,JSON.stringify(l));return reply();}
+  if(!deliveryMailOnce_(p,property,l,'message',deliveryMail_(email,'[In My Absence TEST] '+msg.subject,
+      'Test delivery to your own account only. Your selected recipients have not been contacted.\n\n'+msg.body,msg.attachments))){
+    l.status='OUTCOME_UNKNOWN';p.setProperty(property,JSON.stringify(l));return reply();}
+  l.status='TEST_SENT';p.setProperty(property,JSON.stringify(l));return reply();
+}
+// Daily logic for production: no live call is permitted in this build.
+// Decisions bind to a stored workspace revision and inactivity epoch, warning
+// confirmed by successful provider call, and a conservative grace interval.
+function deliveryDecision_(plan,now,lastActivity,warningAt,zone,reviewAfterDays,updatedAt){
+  const stage=scheduleEligibility_(plan,now,lastActivity,warningAt,zone);
+  const reminder=reviewAfterDays>0&&now>=updatedAt&&now-updatedAt>=reviewAfterDays*86400000;
+  return {stage,reminder};
+}
+
+// The real daily execution path is implemented against the same reader,
+// calendar decision and mail ledger. There is deliberately no activation
+// entry point or trigger registration in this preview: even a manually
+// inserted property cannot turn on real delivery with the compile-time gate.
+function deliveryDailyTick(event){
+  if(!LIVE_DELIVERY_ENABLED)return;
+  return locked_(()=>{
+    const p=props_(),email=Session.getEffectiveUser().getEmail(),key=p.getProperty(PREFIX+'KEY');
+    const active=JSON.parse(p.getProperty(PREFIX+'LIVE_RELEASE')||'null');
+    if(!active||active.enabled!==true||!event||String(event.triggerUid)!==active.triggerId||!key||
+       p.getProperty(PREFIX+'REVOKED')==='YES'||p.getProperty(PREFIX+'APPROVED')!=='YES'||
+       !eq_(p.getProperty(PREFIX+'OWNER'),ownerHash_(email))||!storage_(p,email))return;
+    const triggers=ScriptApp.getProjectTriggers();
+    if(triggers.length!==1||String(triggers[0].getUniqueId())!==active.triggerId)return;
+    const data=deliveryWorkspace_(p,key,email);
+    // Content edits cannot silently alter an activated release.
+    if(data.workspace.revision!==active.revision||data.workspace.tag!==active.tag)return;
+    const a=JSON.parse(p.getProperty(PREFIX+'PREVIEW_LEDGER')||'null'),now=Date.now();
+    if(!a||!Number.isSafeInteger(a.lastObserved)||!Number.isSafeInteger(a.lastReceipt)||a.lastObserved<=0||a.lastReceipt<a.lastObserved||
+       a.lastReceipt>now||!Number.isSafeInteger(active.activatedAt)||active.activatedAt>now)return;
+    const baseline=Math.max(a.lastObserved,active.activatedAt);
+    if(baseline>now)return;
+    for(const msg of data.reviewed){
+      if(MailApp.getRemainingDailyQuota()<1)return;
+      const property=PREFIX+'LIVE_'+msg.id;
+      let l=JSON.parse(p.getProperty(property)||'null');
+      if(!l||l.revision!==msg.revision)l={revision:msg.revision,epoch:baseline,warning:null,reminder:null,message:null};
+      // A known/uncertain release is never repeated for this message revision,
+      // even after a later activity or re-activation.
+      if(l.message&&['SENT','SENDING','UNKNOWN'].includes(l.message.state))continue;
+      if(l.epoch!==baseline){l.epoch=baseline;l.warning=null;p.setProperty(property,JSON.stringify(l));}
+      const warningAt=l.warning&&l.warning.state==='SENT'?l.warning.at:0;
+      const decision=deliveryDecision_(msg,now,baseline,warningAt,data.prefs.TimeZoneId,data.prefs.ReviewAfterDays,msg.updatedAt);
+      if(decision.reminder&&!l.reminder){
+        if(!deliveryMailOnce_(p,property,l,'reminder',deliveryMail_(data.prefs.WarningEmail,'In My Absence — review your messages',
+            'It may be time to review a message you have prepared. Open In My Absence to check your choices.',[])))continue;
+      }
+      if(decision.stage==='WARNING_DUE'&&!l.warning&&MailApp.getRemainingDailyQuota()>0){
+        deliveryMailOnce_(p,property,l,'warning',deliveryMail_(data.prefs.WarningEmail,'In My Absence — time to check in',
+          'Please check in using In My Absence. Your messages remain on hold during your grace period.',[]));
+      }else if(decision.stage==='ELIGIBLE_SIMULATION'&&warningAt>0&&MailApp.getRemainingDailyQuota()>=msg.to.length){
+        // Shared group is one message with visible To recipients, not a BCC or
+        // separate mail. Client reviewed this exact encrypted record revision.
+        deliveryMailOnce_(p,property,l,'message',deliveryMail_(msg.to.join(','),msg.subject,msg.body,msg.attachments));
+      }
+    }
+  });
+}
+

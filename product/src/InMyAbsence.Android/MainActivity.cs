@@ -124,11 +124,12 @@ public sealed partial class MainActivity:Activity
         connectCard=Card(setupPage);
         WizardStep(connectCard,3);
         Label(connectCard,"Your Google account",25,true);
-        Label(connectCard,"In My Absence uses your Google account to record check-ins and, when delivery is available, send the messages you choose. We’ll set it up privately on your account.",16);
+        Label(connectCard,"In My Absence uses your Google account to store your messages and files, record check-ins and, when activated in a future version, send your messages. We’ll set everything up privately on your account now.",16);
         status=Label(connectCard,"",17,true);
-        Add(connectCard,"start","Connect my Google account",()=>Confirm("Connect your Google account?","In My Absence will set up a small test folder in your Google account. Google will ask for permission to use its storage, send email and run scheduled tasks in future. In this preview no emails or scheduled tasks will be created.",StartSetup));
+        Add(connectCard,"start","Connect my Google account",()=>Confirm("Connect your Google account?","In My Absence will set up its own folder and service privately on your Google account. Google asks for permission to create the service, read and write its own files, send email, and run scheduled tasks. It may show two sets of permissions. Your messages and files will be encrypted. In this preview, only an explicit test can send emails to you; real delivery and scheduled tasks remain off.",StartSetup));
         Add(connectCard,"retrySetup","Resume connection",StartSetup);
         Add(connectCard,"continue","Continue Google setup",OpenSetup);
+        Add(connectCard,"setupCheck","Check account setup",()=>Finish(false));
         Add(connectCard,"settings","Open Google Apps Script settings",()=>StartActivity(new Intent(Intent.ActionView,global::Android.Net.Uri.Parse("https://script.google.com/home/usersettings"))));
         Add(connectCard,"connectBack","Back",()=>SetupStep(1));
         Add(connectCard,"setupCopy","Copy redacted diagnostics",Copy);
@@ -179,14 +180,14 @@ public sealed partial class MainActivity:Activity
         BuildDeliverySettings(settingsPage);
         var privacy=Card(settingsPage);
         Label(privacy,"Privacy & control",18,true);
-        Label(privacy,"In My Absence is set up on your own Google account. Test messages, attachments and release settings are encrypted on this phone and, if you connect message storage, on your Google account. Real monitoring and delivery remain disabled.",15);
+        Label(privacy,"In My Absence is set up on your own Google account. Test messages, attachments and release settings are encrypted on this phone and, after account setup, in its own folder on your Google account. Your own Google service can read them when it needs to send them; this is not end-to-end encryption. Real monitoring and delivery remain disabled.",15);
         var diagnostic=Card(settingsPage);
         Label(diagnostic,"Preview & support",18,true);
         simulationStatus=Label(diagnostic,"",15);
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"verify","Check account access",()=>Finish(false));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        MutedLabel(diagnostic,"Version 0.4.0-preview",12);
+        MutedLabel(diagnostic,"Version 0.5.0-preview",12);
 
         var closeCard=Card(settingsPage);
         Label(closeCard,"Close your service",18,true);
@@ -223,7 +224,7 @@ public sealed partial class MainActivity:Activity
     {
         if(intent?.Data?.Scheme=="inmyabsence-setup"&&intent.Data.Host=="complete")
         {
-            state.BrowserReturns++;try{Save();}catch{}
+            state.BrowserReturns++;deliveryResumeAttempted=false;try{Save();}catch{}
         }
     }
     protected override void OnResume()
@@ -237,19 +238,21 @@ public sealed partial class MainActivity:Activity
                 if(!autoCloseResumed&&!state.CloseCompleted&&!PermissionCheckRequired&&!state.CloseVersionPending)CloseService();
                 return;
             }
-            try{
-                if(state.WorkspaceUpgradeRequested&&state.Status=="SETUP_COMPLETE"&&!resumedWorkspaceUpgrade&&
-                   (state.PublicRevision==0||!WorkspaceSync.Read(this).Enabled)){RunWorkspaceSync(true);return;}
-            }catch{/* Keep the local workspace available if its sync state is unreadable. */}
-            if(state.DeliveryAwaitingConsent)
-            {
-                if(state.PublicRevision==2&&state.PrivateRevision==2&&!deliveryResumeAttempted){CheckDeliveryAccess(true);return;}
-                return; // Never send ordinary preview activity during a scope migration.
-            }
-            if(state.PublicRevision>=1)try{WorkspaceSync.Schedule(this);}catch{}
             if(state.CanRetryRejectedCreate()&&!autoSetupResumed){StartSetup();return;}
-            if(state.AwaitingSetup&&state.DeploymentsVerified&&state.Pending.Length==0)Finish(true);
-            else if(state.Status=="SETUP_COMPLETE")ActivityAction(async()=>{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);});
+            if(state.AwaitingSetup&&state.DeploymentsVerified&&state.Pending.Length==0){
+                if(!state.IntegratedOnboarding||!deliveryResumeAttempted){deliveryResumeAttempted=true;Finish(true);}
+                return;
+            }
+            if(state.Status=="SETUP_COMPLETE"&&state.DeploymentsVerified&&!IntegratedDeploymentsReady&&
+               (state.WorkspaceUpgradeRequested||state.DeliveryUpgradeRequested)&&!integratedUpgradeAttempted){
+                UpdateIntegratedService(false);return;
+            }
+            if(state.DeliveryAwaitingConsent&&IntegratedDeploymentsReady&&!deliveryResumeAttempted){
+                CheckDeliveryAccess(true);return;
+            }
+            if(state.PublicRevision>=1&&!state.BlockingDeliverySync)try{WorkspaceSync.Schedule(this);}catch{}
+            if(state.BlockingDeliverySync)return;
+            if(state.Status=="SETUP_COMPLETE")ActivityAction(async()=>{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);});
         }
     }
     sealed class WorkspaceInsets:Java.Lang.Object,View.IOnApplyWindowInsetsListener
@@ -409,15 +412,16 @@ public sealed partial class MainActivity:Activity
         status.Text=busy||setupComplete||state.Status=="READY"?"":state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?"Google requires a one-time setting. Open the settings below, enable Google Apps Script API, then return.":
             state.CanRetryRejectedCreate()?"Account access needs attention. You can resume when ready.":
             state.Pending.Length>0?"We could not confirm setup. Your progress is saved. Copy the diagnostics for support.":
-            state.AwaitingSetup?"Continue with Google to finish setup.":"Account access needs attention.";
+            state.AwaitingSetup?(d.Connected&&!AccountPermissionFailure(state.DeliveryError)?"Finishing account setup. Your messages stay saved.":"Continue with Google to finish setup."):"Account access needs attention.";
         status.Visibility=string.IsNullOrWhiteSpace(status.Text)?ViewStates.Gone:ViewStates.Visible;
-        accountAccessProblem.Visibility=setupComplete&&!d.Connected?ViewStates.Visible:ViewStates.Gone;
+        accountAccessProblem.Visibility=setupComplete&&(!d.Connected||state.DeliveryAwaitingConsent&&AccountPermissionFailure(state.DeliveryError))?ViewStates.Visible:ViewStates.Gone;
         homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Gone;
         homeHeadline.Text=activityHeadline.Text=d.Connected?"Your check-in":"Check-in unavailable";
         foreach(var b in buttons.Values)b.Enabled=!busy;
         buttons["start"].Visibility=state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
         buttons["retrySetup"].Visibility=state.CanRetryRejectedCreate()?ViewStates.Visible:ViewStates.Gone;
-        buttons["continue"].Visibility=state.AwaitingSetup&&state.DeploymentsVerified?ViewStates.Visible:ViewStates.Gone;
+        buttons["continue"].Visibility=state.AwaitingSetup&&state.DeploymentsVerified&&(!state.IntegratedOnboarding||!d.Connected||AccountPermissionFailure(state.DeliveryError))?ViewStates.Visible:ViewStates.Gone;
+        buttons["setupCheck"].Visibility=state.AwaitingSetup&&state.IntegratedOnboarding&&d.Connected?ViewStates.Visible:ViewStates.Gone;
         buttons["verify"].Visibility=state.DeploymentsVerified&&!state.AwaitingSetup?ViewStates.Visible:ViewStates.Gone;
         buttons["settings"].Visibility=state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?ViewStates.Visible:ViewStates.Gone;
         buttons["connectBack"].Visibility=state.Status=="READY"&&state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
@@ -456,6 +460,7 @@ public sealed partial class MainActivity:Activity
     void OpenSetup()
     {
         if(state.CloseRequested||!state.DeploymentsVerified||!state.AwaitingSetup||!Transport.IsEndpoint(state.PrivateUrl,state.PrivateId))return;
+        deliveryResumeAttempted=false;
         StartActivity(new Intent(Intent.ActionView,global::Android.Net.Uri.Parse(state.PrivateUrl)));
     }
     async void StartSetup()
@@ -528,7 +533,14 @@ public sealed partial class MainActivity:Activity
                 await Task.Delay(RecoveryRules.DelayMs(attempt));
                 d=await Device.Complete(this,state);
             }
-            if(d.Connected){state.AwaitingSetup=false;state.Status="SETUP_COMPLETE";Save();progress.Text="";}
+            if(d.Connected){
+                state.Status="SETUP_COMPLETE";Save();
+                if(IntegratedDeploymentsReady&&(state.IntegratedOnboarding||state.DeliveryAwaitingConsent)){
+                    try{await CheckIntegratedAccessCore();}
+                    catch(Exception e){RecordDeliveryFailure(e);}
+                }
+                else{state.AwaitingSetup=false;Save();progress.Text="";}
+            }
             else{progress.Text=state.AwaitingSetup?"Account access needs attention. If Google is asking for permission, continue there.":"Account access needs attention. Check your Google permissions.";}
         }
         catch{progress.Text="Account access could not be checked. Please check your connection.";}
@@ -536,12 +548,12 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-13",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-14",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
             state.SetupUiRevision,state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
             workspace=RedactedWorkspace(),
-            delivery=new{state.PrivateRevision,state.PublicRevision,state.DeliveryUpgradeRequested,state.DeliveryAwaitingConsent,state.DeliveryAccessConfirmed,versionPending=state.DeliveryVersionPendingRole.Length>0,testStatus=deliveryReceipt?.GetProperty("testStatus").GetString()},
+            delivery=new{state.PrivateRevision,state.PublicRevision,state.DeliveryUpgradeRequested,state.DeliveryAwaitingConsent,state.DeliveryAccessConfirmed,state.DeliveryStorageAccessConfirmed,state.DeliveryError,state.IntegratedOnboarding,versionPending=state.DeliveryVersionPendingRole.Length>0||state.IntegratedVersionPendingRole.Length>0,testStatus=deliveryReceipt?.GetProperty("testStatus").GetString()},
             closure=new {state.CloseRequested,state.CloseVersionPending,state.CloseArchiveTarget,state.CloseArchiveVersionKind,state.CloseArchiveManifestMatches,state.CloseArchiveDescriptionMatches,state.CloseArchiveIdentityMatches,state.CloseArchiveSourceVerified,state.CloseArchiveReadbacks,state.CloseServerConfirmed,state.CloseRuntimeAttempted,state.CloseRuntimeRevoked,state.ClosePublicArchived,state.ClosePrivateArchived,state.CloseManagementAttempted,state.CloseManagementRevoked,state.ClosePermissionsOwnerConfirmed,state.CloseCompleted},
             observation=ActivityEngine.Read(this),usageAccess=ActivityEngine.HasAccess(this),
             preview=RedactedPreview(ActivitySync.Read(this))},new JsonSerializerOptions{WriteIndented=true});
@@ -550,7 +562,7 @@ public sealed partial class MainActivity:Activity
     }
     object RedactedWorkspace()
     {
-        try{var w=WorkspaceSync.Read(this);return new{state.PublicRevision,state.WorkspaceUpgradeRequested,state.WorkspaceVersionPending,w.Enabled,w.Status,w.AckRevision,w.PendingBaseRevision,w.Attempts,w.LastReceipt,pending=w.PendingTag.Length>0};}
+        try{var w=WorkspaceSync.Read(this);return new{state.PublicRevision,state.WorkspaceUpgradeRequested,state.WorkspaceVersionPending,w.Enabled,w.Status,w.LastError,w.AckRevision,w.PendingBaseRevision,w.Attempts,w.LastReceipt,pending=w.PendingTag.Length>0};}
         catch{return new{Status="WORKSPACE_LOCAL_INVALID"};}
     }
     static object RedactedPreview(PreviewState p)=>new {p.Status,p.PendingObserved,p.PendingSource,p.LastObserved,p.LastReceipt,p.LastSource,p.Attempts,p.BackgroundRuns,p.Accepted,p.Cancellations,p.Marker,p.Halted,pending=p.PendingId.Length>0};
@@ -657,5 +669,6 @@ public sealed partial class MainActivity:Activity
         public void OnCanceled()=>Result.TrySetException(new ProbeFailure("AUTH_CANCELLED"));
     }
 }
+
 
 

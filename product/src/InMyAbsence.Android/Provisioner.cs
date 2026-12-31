@@ -22,6 +22,15 @@ public sealed class BackendState
     public bool DeliveryUpgradeRequested {get;set;}
     public bool DeliveryAwaitingConsent {get;set;}
     public bool DeliveryAccessConfirmed {get;set;}
+    public bool DeliveryStorageAccessConfirmed {get;set;}
+    public string DeliveryError {get;set;}="";
+    public bool IntegratedOnboarding {get;set;}
+    public int IntegratedOwnerVersion {get;set;}
+    public int IntegratedPublicVersion {get;set;}
+    public string IntegratedVersionPendingRole {get;set;}="";
+    public string IntegratedVersionMarker {get;set;}="";
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool BlockingDeliverySync=>DeliveryAwaitingConsent&&!DeliveryStorageAccessConfirmed;
     public int DeliveryOwnerVersion {get;set;}
     public int DeliveryPublicVersion {get;set;}
     public string DeliveryVersionPendingRole {get;set;}="";
@@ -139,19 +148,19 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     }
     static string Manifest(bool owner,int revision=0)=>JsonSerializer.Serialize(new {timeZone="Europe/London",exceptionLogging="STACKDRIVER",runtimeVersion="V8",
         dependencies=new {enabledAdvancedServices=new[]{new {userSymbol="Drive",serviceId="drive",version="v3"}}},
-        oauthScopes=revision==2?Scopes.Append("https://www.googleapis.com/auth/script.external_request").ToArray():Scopes,webapp=new{access=owner?"MYSELF":"ANYONE_ANONYMOUS",executeAs=owner?"USER_ACCESSING":"USER_DEPLOYING"}});
+        oauthScopes=revision>=2?Scopes.Append("https://www.googleapis.com/auth/script.external_request").ToArray():Scopes,webapp=new{access=owner?"MYSELF":"ANYONE_ANONYMOUS",executeAs=owner?"USER_ACCESSING":"USER_DEPLOYING"}});
     sealed record FileAsset(string name,string type,string source);
     FileAsset[] Files(bool owner,int? revision=null)
     {
         Require(Regex.IsMatch(s.EnrolCommitment,@"\A[A-Za-z0-9+/]{43}=\z") && s.EnrolDeadline>0,"COMMITMENT_NOT_READY");
         var prefix="const ENROL_COMMITMENT="+JsonSerializer.Serialize(s.EnrolCommitment)+";\nconst ENROL_DEADLINE="+s.EnrolDeadline+";\n";
         int rev=revision??(owner?s.PrivateRevision:s.PublicRevision);
-        Require(owner?rev is 0 or 2:rev is 0 or 1 or 2,"DEPLOYMENT_REVISION_INVALID");
-        string code=prefix+Asset("Common.txt")+"\n"+Asset(owner?(rev==2?"OwnerDelivery.txt":"Owner.txt"):rev==2?"PublicDelivery.txt":rev==1?"PublicWorkspace.txt":"Public.txt");
-        if(!owner&&rev==1||rev==2)code+="\n"+Asset("Workspace.txt")+"\n"+Asset("Schedule.txt");
-        if(rev==2)code+="\n"+Asset("Sjcl.txt")+"\n"+Asset("Delivery.txt");
+        Require(owner?rev is 0 or 2 or 3:rev is 0 or 1 or 2 or 3,"DEPLOYMENT_REVISION_INVALID");
+        string code=prefix+Asset("Common.txt")+"\n"+Asset(owner?(rev==3?"OwnerIntegrated.txt":rev==2?"OwnerDelivery.txt":"Owner.txt"):rev==3?"PublicIntegrated.txt":rev==2?"PublicDelivery.txt":rev==1?"PublicWorkspace.txt":"Public.txt");
+        if(!owner&&rev==1||rev>=2)code+="\n"+Asset("Workspace.txt")+"\n"+Asset("Schedule.txt");
+        if(rev>=2)code+="\n"+Asset("Sjcl.txt")+"\n"+Asset(rev==3?"DeliveryIntegrated.txt":"Delivery.txt");
         List<FileAsset> files=[new("appsscript","JSON",Manifest(owner,rev)),new("Code","SERVER_JS",code)];
-        if(owner)files.Add(new("Setup","HTML",Asset(rev==2?"DeliverySetup.txt":SetupPresentationRules.AssetName(s.SetupUiRevision))));
+        if(owner)files.Add(new("Setup","HTML",Asset(rev==3?"SetupIntegrated.txt":rev==2?"DeliverySetup.txt":SetupPresentationRules.AssetName(s.SetupUiRevision))));
         return files.ToArray();
     }
     static string Str(JsonElement j,string p)=>j.GetProperty(p).GetString()??"";
@@ -256,6 +265,10 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         // Before EACH POST, replace the retryable status with an unresolved-write fence.
         // A crash or timeout cannot look like a definite HTTP 401 on the next launch.
         s.SetupUiRevision=SetupPresentationRules.CurrentRevision;
+        // One full set of runtime scopes and features from the first deployment.
+        s.PrivateRevision=3;s.PublicRevision=3;s.IntegratedOnboarding=true;
+        s.WorkspaceUpgradeRequested=true;s.DeliveryUpgradeRequested=true;s.DeliveryAwaitingConsent=true;
+        s.DeliveryStorageAccessConfirmed=false;s.DeliveryAccessConfirmed=false;
         s.Pending="CREATE_PROJECT";s.Status="CREATING_PROJECT";save();
         JsonElement j;
         try{j=await Req(HttpMethod.Post,Base,new{title=s.Title});}
@@ -331,7 +344,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     async Task VerifyDeliveryHead()
     {
         // Only exact known HEAD states from this product's two-stage migration.
-        var candidates=new[]{Files(false,0),Files(false,1),Files(true,0),Files(true,2),Files(false,2)};
+        var candidates=new[]{Files(false,0),Files(false,1),Files(true,0),Files(true,2),Files(false,2),Files(true,3),Files(false,3)};
         foreach(var candidate in candidates)
         {
             try{await VerifyFiles(candidate);return;}
@@ -342,13 +355,35 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     public async Task UpgradeDelivery()
     {
         Require(!s.CloseRequested&&s.DeliveryUpgradeRequested&&s.DeploymentsVerified&&s.Pending.Length==0&&s.Status=="SETUP_COMPLETE"&&
-            s.PublicRevision is 1 or 2&&s.PrivateRevision is 0 or 2,"DELIVERY_UPGRADE_BLOCKED");
+            s.PublicRevision is 0 or 1 or 2 or 3&&s.PrivateRevision is 0 or 2 or 3,"DELIVERY_UPGRADE_BLOCKED");
         await VerifyTitle();await VerifyAssets(true,s.PrivateVersion);await VerifyAssets(false,s.PublicVersion);
-        await UpgradeDeliveryRole(true);
-        await UpgradeDeliveryRole(false);
-        s.DeliveryAwaitingConsent=true;save();
+        // Complete any old immutable migration whose write was interrupted before
+        // creating revision 3. Never start a second project or deployment.
+        if((s.PublicRevision==0&&s.WorkspaceUpgradeVersion>0)||s.WorkspaceVersionPending)await UpgradeWorkspace();
+        if(s.DeliveryVersionPendingRole.Length>0||
+           s.DeliveryOwnerVersion>0&&s.PrivateRevision<2||s.DeliveryPublicVersion>0&&s.PublicRevision<2)
+        {
+            await UpgradeDeliveryRole(true,2);await UpgradeDeliveryRole(false,2);
+        }
+        await UpgradeDeliveryRole(true,3);
+        await UpgradeDeliveryRole(false,3);
+        s.WorkspaceUpgradeRequested=true;s.DeliveryAwaitingConsent=true;save();
     }
-    async Task UpgradeDeliveryRole(bool owner)
+    int TargetVersion(bool owner,int revision)=>revision==2?
+        (owner?s.DeliveryOwnerVersion:s.DeliveryPublicVersion):(owner?s.IntegratedOwnerVersion:s.IntegratedPublicVersion);
+    void RecordTargetVersion(bool owner,int revision,int value)
+    {
+        if(revision==2){if(owner)s.DeliveryOwnerVersion=value;else s.DeliveryPublicVersion=value;}
+        else{if(owner)s.IntegratedOwnerVersion=value;else s.IntegratedPublicVersion=value;}
+    }
+    string PendingRole(int revision)=>revision==2?s.DeliveryVersionPendingRole:s.IntegratedVersionPendingRole;
+    string VersionMarker(int revision)=>revision==2?s.DeliveryVersionMarker:s.IntegratedVersionMarker;
+    void RecordPending(int revision,string role,string marker)
+    {
+        if(revision==2){s.DeliveryVersionPendingRole=role;s.DeliveryVersionMarker=marker;}
+        else{s.IntegratedVersionPendingRole=role;s.IntegratedVersionMarker=marker;}
+    }
+    async Task UpgradeDeliveryRole(bool owner,int revision)
     {
         int oldVersion=owner?s.PrivateVersion:s.PublicVersion;
         int oldRevision=owner?s.PrivateRevision:s.PublicRevision;
@@ -356,45 +391,46 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         string role=owner?"OWNER":"PUBLIC",path=Project+"/deployments/"+id;
         var remote=await Req(HttpMethod.Get,path);
         int current=remote.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();
-        int targetVersion=owner?s.DeliveryOwnerVersion:s.DeliveryPublicVersion;
+        int targetVersion=TargetVersion(owner,revision);
         Require(current==oldVersion||(targetVersion>0&&current==targetVersion),"DELIVERY_DEPLOYMENT_CHANGED");
         Require(ValidateDeployment(remote,owner,current,id,false)==url,"ENDPOINT_MISMATCH");
-        if(oldRevision==2){Require(current==oldVersion,"DELIVERY_DEPLOYMENT_CHANGED");return;}
-        var target=Files(owner,2);
+        if(oldRevision>=revision){Require(current==oldVersion,"DELIVERY_DEPLOYMENT_CHANGED");return;}
+        var target=Files(owner,revision);
+        string markerPrefix=(revision==2?"IMA delivery ":"IMA integrated ")+role+" ";
         if(targetVersion==0)
         {
-            if(s.DeliveryVersionPendingRole.Length>0)
+            if(PendingRole(revision).Length>0)
             {
-                Require(s.DeliveryVersionPendingRole==role&&s.DeliveryVersionMarker.StartsWith("IMA delivery "+role+" ",StringComparison.Ordinal),"DELIVERY_VERSION_MARKER_INVALID");
+                Require(PendingRole(revision)==role&&VersionMarker(revision).StartsWith(markerPrefix,StringComparison.Ordinal),"DELIVERY_VERSION_MARKER_INVALID");
                 var versions=await Req(HttpMethod.Get,Project+"/versions?pageSize=50");
                 Require(!versions.TryGetProperty("nextPageToken",out var n)||string.IsNullOrEmpty(n.GetString()),"DELIVERY_VERSION_LIST_INCOMPLETE");
-                var found=versions.GetProperty("versions").EnumerateArray().Where(v=>v.TryGetProperty("description",out var d)&&d.GetString()==s.DeliveryVersionMarker).ToArray();
+                var found=versions.GetProperty("versions").EnumerateArray().Where(v=>v.TryGetProperty("description",out var d)&&d.GetString()==VersionMarker(revision)).ToArray();
                 Require(found.Length==1,"DELIVERY_VERSION_UNCONFIRMED");
                 targetVersion=found[0].GetProperty("versionNumber").GetInt32();
             }
             else
             {
                 await VerifyDeliveryHead();
-                report("Updating your message service on Google…");
+                report("Updating In My Absence on your Google account…");
                 await Req(HttpMethod.Put,Project+"/content",new{files=target});
                 await VerifyFiles(target);
-                s.DeliveryVersionPendingRole=role;s.DeliveryVersionMarker="IMA delivery "+role+" "+Guid.NewGuid().ToString("N");save();
+                RecordPending(revision,role,markerPrefix+Guid.NewGuid().ToString("N"));save();
                 JsonElement ver;
-                try{ver=await Req(HttpMethod.Post,Project+"/versions",new{description=s.DeliveryVersionMarker});}
-                catch(ProbeFailure e) when(e.Message=="GOOGLE_HTTP_401"){s.DeliveryVersionPendingRole="";save();throw;}
+                try{ver=await Req(HttpMethod.Post,Project+"/versions",new{description=VersionMarker(revision)});}
+                catch(ProbeFailure e) when(e.Message=="GOOGLE_HTTP_401"){RecordPending(revision,"","");save();throw;}
                 targetVersion=ver.GetProperty("versionNumber").GetInt32();
             }
             Require(targetVersion>0,"DELIVERY_VERSION_INVALID");await VerifyFiles(target,targetVersion);
-            if(owner)s.DeliveryOwnerVersion=targetVersion;else s.DeliveryPublicVersion=targetVersion;
-            s.DeliveryVersionPendingRole="";save();
+            RecordTargetVersion(owner,revision,targetVersion);RecordPending(revision,"","");save();
         }
         await VerifyFiles(target,targetVersion);
         if(current!=targetVersion)await Req(HttpMethod.Put,path,new{deploymentConfig=new{scriptId=s.ScriptId,versionNumber=targetVersion,manifestFileName="appsscript",description=owner?PrivateDescription:PublicDescription}});
         await Recovery.Run(async()=>{
             var read=await Req(HttpMethod.Get,path);
             Require(ValidateDeployment(read,owner,targetVersion,id,false)==url,"DELIVERY_DEPLOYMENT_UNCONFIRMED");
-        },e=>Recovery.IsTransient(e)||e is ProbeFailure p&&p.Message=="DEPLOYMENT_CONFIG_MISMATCH");
-        if(owner){s.PrivateVersion=targetVersion;s.PrivateRevision=2;}else{s.PublicVersion=targetVersion;s.PublicRevision=2;}save();
+        },e=>Recovery.IsTransient(e)||e is ProbeFailure p&&p.Message=="DEPLOYMENT_CONFIG_MISMATCH",
+        ()=>report("Waiting for Google to confirm the update…"));
+        if(owner){s.PrivateVersion=targetVersion;s.PrivateRevision=revision;}else{s.PublicVersion=targetVersion;s.PublicRevision=revision;}save();
     }
     async Task ReconcileDeliveryForClose()
     {
@@ -402,14 +438,17 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         foreach(var owner in new[]{true,false})
         {
             string id=owner?s.PrivateId:s.PublicId,url=owner?s.PrivateUrl:s.PublicUrl;
-            int old=owner?s.PrivateVersion:s.PublicVersion,target=owner?s.DeliveryOwnerVersion:s.DeliveryPublicVersion;
+            int old=owner?s.PrivateVersion:s.PublicVersion;
             var read=await Req(HttpMethod.Get,Project+"/deployments/"+id);
             int current=read.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();
             if(current==old||!owner&&s.CloseVersion>0&&current==s.CloseVersion)continue;
-            Require(target>0&&current==target,"CLOSE_DEPLOYMENT_CHANGED");
+            if(!owner&&s.PublicRevision==0&&s.WorkspaceUpgradeVersion>0&&current==s.WorkspaceUpgradeVersion)continue;
+            int revision=TargetVersion(owner,3)>0&&current==TargetVersion(owner,3)?3:
+                TargetVersion(owner,2)>0&&current==TargetVersion(owner,2)?2:0;
+            Require(revision>0,"CLOSE_DEPLOYMENT_CHANGED");
             Require(ValidateDeployment(read,owner,current,id,false)==url,"ENDPOINT_MISMATCH");
-            await VerifyFiles(Files(owner,2),current);
-            if(owner){s.PrivateVersion=current;s.PrivateRevision=2;}else{s.PublicVersion=current;s.PublicRevision=2;}save();
+            await VerifyFiles(Files(owner,revision),current);
+            if(owner){s.PrivateVersion=current;s.PrivateRevision=revision;}else{s.PublicVersion=current;s.PublicRevision=revision;}save();
         }
     }
     FileAsset[] CloseFiles()=>[new("appsscript","JSON",Manifest(false)),new("Code","SERVER_JS",Asset("Common.txt")+"\n"+Asset(s.PublicRevision>=1?"CloseWorkspace.txt":"Close.txt"))];
@@ -538,4 +577,5 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         // Public executor may not have granted runtime permissions yet. Configuration/source proof is distinct from runtime verification.
     }
 }
+
 

@@ -1,0 +1,50 @@
+function doGet(){
+  owner_();return HtmlService.createHtmlOutputFromFile('Setup').setTitle('In My Absence — Finish setup');
+}
+// Only the owner-only version contains this function. The app has already requested
+// explicit approval to create ONE synthetic storage fixture before opening this page.
+function finishSetup(){
+  try{return locked_(()=>{
+    const email=owner_(),p=props_(),before=snapshot_(p,email);
+    if(before.revoked)return {stage:STAGE,status:'REVOKED'};
+    if(before.triggerCount!==0||!before.mailQuotaAvailable)return {stage:STAGE,status:'RUNTIME_BLOCKED'};
+    if(!before.paired&&Date.now()>ENROL_DEADLINE)return {stage:STAGE,status:'SETUP_EXPIRED'};
+    if(before.storageState==='EMPTY'){
+      // Confirm runtime access first. Persist a write fence before creating anything.
+      Drive.Files.list({q:"trashed = false and appProperties has { key='StillHereTest' and value='IMA-1' }",fields:'files(id),nextPageToken',pageSize:1});
+      p.setProperties({[PREFIX+'STORAGE']:'CREATING',[PREFIX+'OWNER']:ownerHash_(email)});
+      try{
+        const folder=Drive.Files.create({name:FOLDER,mimeType:MIME,appProperties:{StillHereTest:STAGE}},null,{fields:'id',ignoreDefaultVisibility:true});
+        if(!folder.id)throw new Error('FOLDER_ID');
+        p.setProperty(PREFIX+'FOLDER',folder.id);
+        if(!inspection_(folder.id,FOLDER,MIME,null,email))throw new Error('FOLDER_PRIVACY');
+        const file=Drive.Files.create({name:FILE,mimeType:'text/plain',parents:[folder.id],appProperties:{StillHereTest:STAGE}},Utilities.newBlob(DUMMY,'text/plain',FILE),{fields:'id',ignoreDefaultVisibility:true});
+        if(!file.id)throw new Error('FILE_ID');
+        p.setProperty(PREFIX+'FILE',file.id);
+        if(!inspection_(file.id,FILE,'text/plain',folder.id,email))throw new Error('FILE_PRIVACY');
+        p.setProperty(PREFIX+'STORAGE','CREATED');
+      }catch(e){p.setProperty(PREFIX+'STORAGE','FAILED_OR_UNKNOWN');return {stage:STAGE,status:'STORAGE_RECOVERY_REQUIRED'};}
+    }
+    const after=snapshot_(p,email);
+    if(!ready_(after))return {stage:STAGE,status:'STORAGE_OR_RUNTIME_UNVERIFIED'};
+    p.setProperty(PREFIX+'APPROVED','YES');
+    return {stage:STAGE,status:'RETURN_TO_APP',storageVerified:true,realDeliveryEnabled:false,realMonitoringEnabled:false};
+  });}catch(e){return {stage:STAGE,status:'RUNTIME_PERMISSION_OR_SERVICE_REQUIRED'};}
+}
+
+
+// The first owner visit requests all service scopes. Missing granular consent
+// is offered only on this authenticated owner page, never from public script.
+function finishIntegratedSetup(){
+  try{
+    owner_();
+    const info=ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
+    if(info.getAuthorizationStatus()===ScriptApp.AuthorizationStatus.REQUIRED)
+      return {status:'ACCOUNT_ACCESS_REQUIRED',authorizationUrl:info.getAuthorizationUrl()};
+    const result=finishSetup();
+    if(result.status!=='RETURN_TO_APP')return result;
+    try{deliveryProbe_(props_(),owner_());}
+    catch(e){return {status:'SERVICE_CHECK_REQUIRED',reason:deliveryReason_(e)};}
+    return {status:'RETURN_TO_APP'};
+  }catch(_){return {status:'ACCOUNT_ACCESS_REQUIRED'};}
+}

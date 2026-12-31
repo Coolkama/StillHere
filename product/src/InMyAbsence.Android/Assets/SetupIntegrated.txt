@@ -1,0 +1,18 @@
+<!doctype html><html><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:17px system-ui;background:#eef5f0;color:#214638;margin:0;padding:20px}main{max-width:520px;margin:24px auto;background:#fff;border:1px solid #c6dacf;border-radius:16px;padding:24px}h1{font-size:28px}p{line-height:1.5}a{display:block;text-align:center;background:#315e4f;color:white;text-decoration:none;padding:16px;border-radius:10px;font-weight:600;margin-top:22px}a[hidden],p[hidden]{display:none}small{display:block;line-height:1.5;color:#547167}</style></head>
+<body><main><h1>In My Absence</h1><p id="title" role="status">In My Absence is being set up privately on your Google account.</p><p id="message">Please wait a moment. We’re getting everything ready.</p>
+<a id="back" hidden href="intent://complete/#Intent;scheme=inmyabsence-setup;package=com.coolkama.inmyabsence;end" target="_top">Return to In My Absence</a>
+<a id="grant" hidden target="_top">Review Google permissions</a><p id="fallback" hidden><small>If the button does not open the app, return using your phone's Back button or app switcher. The app will finish setting up.</small></p></main>
+<script>
+const el=id=>document.getElementById(id);
+function show(r){
+ if(r.status==='ACCOUNT_ACCESS_REQUIRED'&&typeof r.authorizationUrl==='string'&&r.authorizationUrl.startsWith('https://accounts.google.com/')){
+   el('title').textContent='Google needs your approval.';el('message').textContent='Review the remaining permissions for In My Absence.';
+   el('grant').href=r.authorizationUrl;el('grant').hidden=false;el('back').hidden=false;el('fallback').hidden=false;return;
+ }
+ if(r.status==='RETURN_TO_APP'){el('title').textContent='You’re almost done.';el('message').textContent='Return to In My Absence to finish getting started.';el('back').hidden=false;el('fallback').hidden=false;}
+ else{el('title').textContent='Setup needs attention.';el('message').textContent='Please return to In My Absence to check account access or get help. No additional setup is needed here.';el('back').hidden=false;el('fallback').hidden=false;}
+}
+google.script.run.withSuccessHandler(show).withFailureHandler(()=>show({status:'SETUP_OUTCOME_UNKNOWN'})).finishIntegratedSetup();
+</script></body></html>
+

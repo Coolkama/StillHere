@@ -20,3 +20,7 @@ Build correction: explicitly construct ReleaseSchedule to avoid target-typed rec
 
 
 31 December 2026 — 0.4.0-preview: in-place two-deployment delivery upgrade, actual private encrypted Drive read/decrypt, owner-only explicitly confirmed integrated test email with actual attachment, warning, reminder and simulated grace. Retain signing, local workspace and existing account. No live recipient delivery, activation or monitoring triggers enabled.
+
+
+
+31 December 2026 — 0.5.0-preview: consolidate all Google runtime permissions into initial onboarding, direct revision-3 provisioning, in-place upgrade/recovery from previous previews, independent workspace synchronisation and signed redacted delivery error codes. Preserve all original assets and permanent signing; real delivery and monitoring remain off.

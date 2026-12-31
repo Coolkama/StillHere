@@ -14,6 +14,7 @@ public sealed class WorkspaceSyncState
 {
     public bool Enabled {get;set;}
     public string Status {get;set;}="LOCAL_ONLY";
+    public string LastError {get;set;}="";
     public string AckTag {get;set;}="";
     public int AckRevision {get;set;}
     public string PendingTag {get;set;}="";
@@ -35,7 +36,7 @@ public static class WorkspaceSync
     static BackendState Backend(Context c)
     {
         var b=JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new ProbeFailure("LOCAL_BACKEND_INVALID");
-        if(b.CloseRequested||b.PublicRevision is not (1 or 2)||b.DeliveryAwaitingConsent||b.Status!="SETUP_COMPLETE"||b.Pending.Length>0||!b.DeploymentsVerified||
+        if(b.CloseRequested||b.PublicRevision is not (1 or 2 or 3)||b.BlockingDeliverySync||b.Status!="SETUP_COMPLETE"||b.Pending.Length>0||!b.DeploymentsVerified||
            !Device.Read(c).Connected||!KeyVault.IsDeviceKey(c)||!Transport.IsEndpoint(b.PublicUrl,b.PublicId))throw new ProbeFailure("WORKSPACE_ACCOUNT_ACCESS");
         return b;
     }
@@ -81,7 +82,7 @@ public static class WorkspaceSync
     static void Acknowledge(Context c,WorkspaceSyncState s,int revision,string tag)
     {
         s.AckRevision=revision;s.AckTag=tag;s.PendingTag="";s.PendingDigest="";s.PendingBaseRevision=0;s.LastReceipt=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        s.Status="SYNCED";s.Attempts=0;Save(c,s);
+        s.Status="SYNCED";s.LastError="";s.Attempts=0;Save(c,s);
     }
     public static async Task<bool> Flush(Context c,bool explicitRetry=false)
     {
@@ -121,6 +122,7 @@ public static class WorkspaceSync
         catch(ProbeFailure e)
         {
             if(s is null)return true;
+            s.LastError=System.Text.RegularExpressions.Regex.IsMatch(e.Message,@"\A[A-Z0-9_]{1,80}\z")?e.Message:"WORKSPACE_ERROR";
             s.Status=e.Message=="WORKSPACE_CONFLICT"?"CONFLICT":s.Attempts>=5?"NEEDS_ATTENTION":"WAITING";
             if(e.Message=="WORKSPACE_CONFLICT")s.Attempts=5;
             Save(c,s);return s.Attempts>=5;
@@ -128,7 +130,7 @@ public static class WorkspaceSync
         catch
         {
             if(s is null)return true;
-            s.Status=s.Attempts>=5?"NEEDS_ATTENTION":"WAITING";Save(c,s);return s.Attempts>=5;
+            s.LastError="WORKSPACE_NETWORK_OR_STORAGE_ERROR";s.Status=s.Attempts>=5?"NEEDS_ATTENTION":"WAITING";Save(c,s);return s.Attempts>=5;
         }
         finally{if(bytes is not null)CryptographicOperations.ZeroMemory(bytes);if(plain is not null)CryptographicOperations.ZeroMemory(plain);Gate.Release();}
     }
@@ -160,3 +162,4 @@ public sealed class WorkspaceWorker(Context context,WorkerParameters parameters)
 {
     public override Result DoWork(){try{return WorkspaceSync.Flush(ApplicationContext).GetAwaiter().GetResult()?Result.InvokeSuccess():Result.InvokeRetry();}catch{return Result.InvokeFailure();}}
 }
+

@@ -1,0 +1,81 @@
+function doGet(){return json_({stage:STAGE,status:'HEALTH',workspaceProtocol:1,deliveryProtocol:2,realDeliveryEnabled:false,realMonitoringEnabled:false});}
+function deny_(){return json_({stage:STAGE,success:false,error:'UNAUTHORIZED'});}
+function signed_(key,nonce,data){
+  const payload=JSON.stringify(data);
+  return json_({stage:STAGE,nonce,payload,signature:hmac_('response\n'+nonce+'\n'+payload,key)});
+}
+function enrolledKey_(secret){return hmac_('IMA-1 device key v1',secret);}
+function enrol_(q){
+  if(Object.keys(q).sort().join(',')!=='nonce,operation,secret'||typeof q.secret!=='string'||
+    !/^[A-Za-z0-9+/]{43}=$/.test(q.secret)||Utilities.base64Decode(q.secret).length!==32||
+    typeof q.nonce!=='string'||!/^[a-f0-9]{32}$/.test(q.nonce)||!eq_(digest_(q.secret),ENROL_COMMITMENT))return deny_();
+  return locked_(()=>{
+    const p=props_(),email=Session.getEffectiveUser().getEmail(),r=snapshot_(p,email);
+    if(!r.approved||!ready_(r)||Date.now()>ENROL_DEADLINE)return deny_();
+    const derived=enrolledKey_(q.secret),existing=p.getProperty(PREFIX+'KEY');
+    if(existing&&!eq_(existing,derived))return deny_();
+    if(!existing&&p.getProperty(PREFIX+'ENROLLED')==='YES')return deny_();
+    if(!existing)p.setProperties({[PREFIX+'KEY']:derived,[PREFIX+'ENROLLED']:'YES'});
+    // The one-time enrolment secret is not persisted or echoed; only the derived device key.
+    return signed_(derived,q.nonce,{stage:STAGE,success:true,status:existing?'ALREADY_PAIRED':'PAIRED',realDeliveryEnabled:false,realMonitoringEnabled:false});
+  });
+}
+function doPost(e){
+  try{
+    const raw=e&&e.postData&&e.postData.contents;
+    if(typeof raw!=='string'||raw.length>12000000)return deny_();
+    const q=JSON.parse(raw);
+    if(!q||typeof q!=='object')return deny_();
+    if(q.operation==='enrol')return enrol_(q);
+    if(Object.keys(q).sort().join(',')!=='nonce,operation,payload,signature,timestamp'||!['status','previewActivity','armPreview','workspaceStatus','workspacePut','schedulePreview','deliveryStatus','deliveryTest'].includes(q.operation)||
+       typeof q.payload!=='string'||q.payload.length>(q.operation==='workspacePut'?10000000:q.operation==='schedulePreview'?8192:512)||(!['previewActivity','workspacePut','schedulePreview','deliveryTest'].includes(q.operation)&&q.payload!=='{}')||!Number.isSafeInteger(q.timestamp)||Math.abs(Date.now()-q.timestamp)>TOLERANCE||
+       typeof q.nonce!=='string'||!/^[a-f0-9]{32}$/.test(q.nonce)||typeof q.signature!=='string'||!/^[A-Za-z0-9+/]{43}=$/.test(q.signature))return deny_();
+    const p=props_(),key=p.getProperty(PREFIX+'KEY');
+    if(!key||p.getProperty(PREFIX+'REVOKED')==='YES'||!eq_(hmac_(q.operation+'\n'+q.timestamp+'\n'+q.nonce+'\n'+q.payload,key),q.signature))return deny_();
+    return locked_(()=>{
+      const now=Date.now();
+      if(!eq_(p.getProperty(PREFIX+'KEY'),key)||Math.abs(now-q.timestamp)>TOLERANCE)return deny_();
+      const r=snapshot_(p,Session.getEffectiveUser().getEmail());
+      if(!r.approved||!ready_(r))return deny_();
+      const nkey=PREFIX+'NONCES',nonces=JSON.parse(p.getProperty(nkey)||'{}');
+      Object.keys(nonces).filter(n=>nonces[n]<now).forEach(n=>delete nonces[n]);
+      if(nonces[q.nonce]||Object.keys(nonces).length>=64)return deny_();
+      nonces[q.nonce]=q.timestamp+TOLERANCE;p.setProperty(nkey,JSON.stringify(nonces));
+      if(q.operation==='workspaceStatus'||q.operation==='workspacePut')return workspaceOperation_(p,key,q,r);
+      if(q.operation==='schedulePreview')return schedulePreview_(p,key,q,r,now);
+      if(q.operation==='deliveryStatus'||q.operation==='deliveryTest')return deliveryOperation_(p,key,q,r,now);
+      return previewOperation_(p,key,q,r,now);
+    });
+  }catch(e){return deny_();}
+}
+
+// One bounded, inert preview ledger. Never an actual release policy or send operation.
+function previewOperation_(p,key,q,r,now){
+  const ledgerKey=PREFIX+'PREVIEW_LEDGER';
+  let l=JSON.parse(p.getProperty(ledgerKey)||'{"marker":"IDLE","armedAt":0,"accepted":0,"cancellations":0,"lastEventId":"","lastObserved":0,"lastSource":"","lastReceipt":0}');
+  const reply=(status,extra)=>signed_(key,q.nonce,Object.assign({},r,l,{success:true,status},extra||{}));
+  if(q.operation==='status')return reply('CONNECTED');
+  if(q.operation==='armPreview'){
+    if(l.marker!=='PENDING_SIMULATION'){
+      l.marker='PENDING_SIMULATION';l.armedAt=now;p.setProperty(ledgerKey,JSON.stringify(l));
+    }
+    return reply('SIMULATION_ARMED');
+  }
+  const a=JSON.parse(q.payload);
+  if(!a||Object.keys(a).sort().join(',')!=='eventId,observedAt,source'||
+     typeof a.eventId!=='string'||!/^[a-f0-9]{32}$/.test(a.eventId)||
+     !Number.isSafeInteger(a.observedAt)||a.observedAt<=0||a.observedAt>now||
+     now-a.observedAt>86400000||!['MANUAL_PREVIEW','UNLOCK_CANDIDATE_PREVIEW'].includes(a.source))return deny_();
+  if(a.eventId===l.lastEventId){
+    if(a.observedAt!==l.lastObserved||a.source!==l.lastSource)return deny_();
+    return reply('ALREADY_ACCEPTED',{eventId:a.eventId,observedAt:a.observedAt,source:a.source});
+  }
+  if(a.observedAt<=l.lastObserved)return deny_();
+  l.accepted++;l.lastEventId=a.eventId;l.lastObserved=a.observedAt;l.lastSource=a.source;l.lastReceipt=now;
+  if(l.marker==='PENDING_SIMULATION'&&a.observedAt>=l.armedAt){l.marker='CANCELLED_SIMULATION';l.cancellations++;}
+  p.setProperty(ledgerKey,JSON.stringify(l));
+  p.deleteProperty(PREFIX+'SCHEDULE_SIMULATION');
+  return reply('ACCEPTED',{eventId:a.eventId,observedAt:a.observedAt,source:a.source});
+}
+
+

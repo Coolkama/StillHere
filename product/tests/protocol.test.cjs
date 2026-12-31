@@ -192,3 +192,78 @@ eq(unwrap(dc('deliveryTest',JSON.stringify({confirm:'SEND_TEST_TO_ACCOUNT_OWNER'
 reject(dc('activateDelivery'));eq(triggerCount,0);
 delivery.deliveryDailyTick({triggerUid:'fictional'});eq(mail.length,4);eq(triggerCount,0);
 console.log('PASS: '+checks+' total protocol assertions including actual encrypted workspace decryption, owner-only test mail and uncertain-send fencing.');
+
+
+// Consolidated setup and authenticated, non-sensitive failure diagnostics.
+const integrated=ctx();let mediaCode=200,mediaThrows=false,integratedMail=[];
+const integratedAssets=fs.readFileSync(dir+'Workspace.txt','utf8')+'\n'+fs.readFileSync(dir+'Schedule.txt','utf8')+'\n'+fs.readFileSync(dir+'Sjcl.txt','utf8')+'\n'+fs.readFileSync(dir+'DeliveryIntegrated.txt','utf8');
+integrated.Drive.Files.get=id=>id===fid?cloudFile:oldGet(id);
+integrated.Drive.Files.list=()=>({files:[{id:fid}]});
+integrated.Utilities.newBlob=delivery.Utilities.newBlob;
+integrated.Utilities.formatDate=delivery.Utilities.formatDate;
+integrated.ScriptApp.getOAuthToken=()=>'mock-google-token';
+integrated.UrlFetchApp={fetch:(url,options)=>{
+  eq(url,'https://www.googleapis.com/drive/v3/files/'+fid+'?alt=media');eq(options.followRedirects,false);
+  if(mediaThrows)throw Error('sensitive simulated provider message');
+  return {getResponseCode:()=>mediaCode,getBlob:()=>({getBytes:()=>badMedia?Buffer.alloc(media.length):media})};
+}};
+integrated.MailApp.sendEmail=m=>integratedMail.push(m);
+vm.runInContext(prefix+common+'\n'+fs.readFileSync(dir+'PublicIntegrated.txt','utf8')+'\n'+integratedAssets,integrated);
+const ic=(op,payload='{}')=>integrated.doPost({postData:{contents:JSON.stringify(req(op,payload))}});
+data.set('IMA1_NONCES','{}');
+const integratedTag=setMedia(testEnvelope,6);
+eq(unwrap(ic('workspaceStatus')).workspaceRevision,6);
+mediaCode=403;
+let ir=unwrap(ic('deliveryStatus'));eq(ir.status,'DELIVERY_NOT_READY');eq(ir.reason,'DELIVERY_MEDIA_HTTP_403');eq(ir.readVerified,false);
+eq(unwrap(ic('workspaceStatus')).workspaceRevision,6);eq(integratedMail.length,0);
+reject(ic('deliveryTest',JSON.stringify({confirm:'SEND_TEST_TO_ACCOUNT_OWNER',tag:integratedTag})));eq(integratedMail.length,0);
+mediaCode=200;mediaThrows=true;
+ir=unwrap(ic('deliveryStatus'));eq(ir.reason,'DELIVERY_FETCH_PERMISSION_OR_NETWORK');eq(JSON.stringify(ir).includes('sensitive simulated provider message'),false);
+mediaThrows=false;badMedia=true;ir=unwrap(ic('deliveryStatus'));eq(ir.reason,'DELIVERY_READ_CHECKSUM');badMedia=false;
+const invalid=JSON.parse(JSON.stringify(testEnvelope));invalid.Preferences.TimeZoneId=123;
+setMedia(invalid,7);eq(unwrap(ic('deliveryStatus')).reason,'DELIVERY_SCHEMA');
+const tag8=setMedia(testEnvelope,8);
+ir=unwrap(ic('deliveryStatus'));eq(ir.status,'DELIVERY_STATUS');eq(ir.deliveryProtocol,2);eq(ir.readVerified,true);eq(ir.workspaceRevision,8);eq(ir.workspaceTag,tag8);
+eq(unwrap(ic('deliveryTest',JSON.stringify({confirm:'SEND_TEST_TO_ACCOUNT_OWNER',tag:tag8}))).testStatus,'TEST_SENT');eq(integratedMail.length,3);
+eq(integratedMail.every(m=>m.to===email),true);eq(integratedMail[2].attachments[0].bytes.toString(),'test attachment');
+eq(unwrap(ic('deliveryTest',JSON.stringify({confirm:'SEND_TEST_TO_ACCOUNT_OWNER',tag:tag8}))).testStatus,'TEST_SENT');eq(integratedMail.length,3);
+reject(ic('activateDelivery'));eq(triggerCount,0);
+integrated.deliveryDailyTick({triggerUid:'fictional'});eq(integratedMail.length,3);
+
+// A new installation has the full runtime approval before creating the
+// private test folder; an already-approved account requires no new scope.
+data.clear();files.clear();n=0;
+const firstOwner=ctx();let grant=false;
+firstOwner.ScriptApp.AuthMode={FULL:'FULL'};
+firstOwner.ScriptApp.AuthorizationStatus={REQUIRED:'REQUIRED'};
+firstOwner.ScriptApp.getAuthorizationInfo=()=>({getAuthorizationStatus:()=>grant?'NOT_REQUIRED':'REQUIRED',getAuthorizationUrl:()=>'https://accounts.google.com/mock-consent'});
+firstOwner.ScriptApp.getOAuthToken=()=>'mock-google-token';
+firstOwner.Drive.Files.create=(o,blob)=>{const id='testFileIdentifier'+(++n);files.set(id,{...o,id,owners:[{me:true,emailAddress:email}],parents:o.parents||['root'],ownedByMe:true,trashed:false,bytes:blob?.getBytes()});return {id};};
+firstOwner.Utilities.newBlob=(s,mime,name)=>({getBytes:()=>Buffer.from(s),mime,name});
+firstOwner.UrlFetchApp={fetch:(url,opts)=>{
+  eq(opts.followRedirects,false);
+  eq(url,'https://www.googleapis.com/drive/v3/files/'+data.get('IMA1_FILE')+'?alt=media');
+  return {getResponseCode:()=>200,getBlob:()=>({getBytes:()=>files.get(data.get('IMA1_FILE')).bytes})};
+}};
+vm.runInContext(prefix+common+'\n'+fs.readFileSync(dir+'OwnerIntegrated.txt','utf8')+'\n'+integratedAssets,firstOwner);
+now=deadline-1000;active=true;quota=99;
+eq(firstOwner.finishIntegratedSetup().status,'ACCOUNT_ACCESS_REQUIRED');eq(n,0);
+grant=true;eq(firstOwner.finishIntegratedSetup().status,'RETURN_TO_APP');eq(n,2);
+eq(firstOwner.finishIntegratedSetup().status,'RETURN_TO_APP');eq(n,2);
+eq(typeof integrated.finishIntegratedSetup,'undefined');
+eq(data.get('IMA1_APPROVED'),'YES');eq(data.has('IMA1_KEY'),false);
+// New public endpoint is the same full revision, ready for pairing and encrypted workspace upload.
+integrated.Drive.Files.list=()=>({files:[]});
+eq(unwrap(integrated.doPost({postData:{contents:JSON.stringify({operation:'enrol',nonce:nonce(),secret})}})).status,'PAIRED');
+eq(unwrap(ic('workspaceStatus')).workspaceRevision,0);
+eq(unwrap(ic('deliveryStatus')).reason,'DELIVERY_WORKSPACE_REQUIRED');
+cloudFile=null;
+integrated.Drive.Files.generateIds=()=>({ids:[fid]});
+integrated.Drive.Files.list=()=>({files:cloudFile?[{id:fid}]:[]});
+integrated.Drive.Files.create=(meta,blob)=>{cloudFile=remoteFile(meta,blob);media=blob.bytes;return {id:fid};};
+const blank=encryptWorkspace({Version:1,Drafts:[],Preferences:{Schedule:{WarningDays:7,GraceDays:3},WarningEmail:'',TimeZoneId:'UTC',ReviewAfterDays:0}});
+const uploaded=unwrap(ic('workspacePut',payload(0,blank.tag,blank.bytes)));
+eq(uploaded.status,'WORKSPACE_SAVED');eq(uploaded.workspaceRevision,1);
+const initialRead=unwrap(ic('deliveryStatus'));eq(initialRead.readVerified,true);eq(initialRead.reviewedCount,0);eq(initialRead.workspaceTag,blank.tag);
+eq(initialRead.realActivationAvailable,false);eq(triggerCount,0);
+console.log('PASS: '+checks+' total protocol assertions including first-install full consent, independent encrypted storage, signed redacted failure codes and owner-only send.');
