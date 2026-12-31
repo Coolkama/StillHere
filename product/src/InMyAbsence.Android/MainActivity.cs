@@ -120,6 +120,7 @@ public sealed partial class MainActivity:Activity
         Label(connectCard,"Your Google account will host your own secure space. The app handles the technical setup; you review the permissions Google requests.",16);
         status=Label(connectCard,"",17,true);
         Add(connectCard,"start","Connect my Google account",()=>Confirm("Connect your private space?","The app will create a private preview space in your Google account and verify the permissions needed in future. Google will ask you to review them. No emails or scheduled tasks will be created.",StartSetup));
+        Add(connectCard,"retrySetup","Retry Google connection",StartSetup);
         Add(connectCard,"continue","Continue Google setup",OpenSetup);
         Add(connectCard,"settings","Open Google Apps Script settings",()=>StartActivity(new Intent(Intent.ActionView,global::Android.Net.Uri.Parse("https://script.google.com/home/usersettings"))));
         Add(connectCard,"connectBack","Back",()=>SetupStep(1));
@@ -177,7 +178,7 @@ public sealed partial class MainActivity:Activity
         simulationStatus=Label(diagnostic,"",15);
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        MutedLabel(diagnostic,"Version 0.1.5-preview",12);
+        MutedLabel(diagnostic,"Version 0.1.6-preview",12);
 
         var closeCard=Card(settingsPage);
         Label(closeCard,"Close your service",18,true);
@@ -381,7 +382,8 @@ public sealed partial class MainActivity:Activity
         ConnectionResult d;
         try{d=Device.Read(this);}catch{d=new ConnectionResult{Status="LOCAL_RESULT_INVALID"};}
         status.Text=d.Connected?"Your private space is connected.":state.AwaitingSetup?"Finish Google's permissions to connect.":state.Status=="READY"?"Ready when you are.":state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?"Google requires a one-time setting. Open the settings below, enable Google Apps Script API, then return.":"Connection setup needs attention: "+state.Status;
-        if(state.Pending.Length>0)status.Text+="\nRecovery required: "+state.Pending;
+        if(state.CanRetryRejectedCreate())status.Text="Google rejected the initial connection. No project was recorded. Retry to refresh your Google authorisation.";
+        else if(state.Pending.Length>0)status.Text+="\nRecovery required: "+state.Pending;
         if(state.AwaitingSetup&&d.Status!="NOT_CONNECTED")status.Text+="\nConnection: "+d.Status;
         homeConnection.Text=activityConnection.Text=d.Connected?"●  Private space verified":"●  Connection needs attention";
         homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Gone;
@@ -389,6 +391,7 @@ public sealed partial class MainActivity:Activity
         connectionDetails.Text=d.Connected?"Your private space was successfully verified.":"Connection needs attention. Verify again before continuing.";
         foreach(var b in buttons.Values)b.Enabled=!busy;
         buttons["start"].Visibility=state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
+        buttons["retrySetup"].Visibility=state.CanRetryRejectedCreate()?ViewStates.Visible:ViewStates.Gone;
         buttons["continue"].Visibility=state.AwaitingSetup&&state.DeploymentsVerified?ViewStates.Visible:ViewStates.Gone;
         buttons["verify"].Visibility=state.DeploymentsVerified&&!state.AwaitingSetup?ViewStates.Visible:ViewStates.Gone;
         buttons["settings"].Visibility=state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?ViewStates.Visible:ViewStates.Gone;
@@ -430,11 +433,20 @@ public sealed partial class MainActivity:Activity
     }
     async void StartSetup()
     {
-        if(busy||state.CloseRequested||state.Title.Length>0||state.Pending.Length>0)return;
+        bool retry=state.CanRetryRejectedCreate();
+        if(busy||state.CloseRequested||(!retry&&(state.Title.Length>0||state.Pending.Length>0)))return;
         busy=true;Refresh();progress.Text="Connecting to Google…";bool open=false;
         try
         {
             string token=await Authorize();
+            if(retry)
+            {
+                progress.Text="Refreshing Google authorisation…";
+                await ClearCachedToken(token);
+                token=await Authorize();
+            }
+            // Existing enrolment secret is retained. No remote project exists for
+            // this definite rejection, so renew its unused enrolment deadline.
             byte[] secret=KeyVault.ReadOrCreate(this,true);
             try
             {
@@ -443,11 +455,35 @@ public sealed partial class MainActivity:Activity
                 state.EnrolDeadline=DateTimeOffset.UtcNow.AddHours(2).ToUnixTimeMilliseconds();Save();
             }finally{CryptographicOperations.ZeroMemory(secret);}
             progress.Text="Creating the private backend…";
-            var api=new Provisioner(token,state,Save,s=>progress.Text=s);await api.Create();
+            try{await new Provisioner(token,state,Save,s=>progress.Text=s).Create();}
+            catch(ProbeFailure e) when(!retry&&e.Message=="GOOGLE_HTTP_401"&&state.CanRetryRejectedCreate())
+            {
+                // One bounded automatic refresh, ONLY after a definitely rejected first POST.
+                progress.Text="Google rejected the cached authorisation. Refreshing it…";
+                await ClearCachedToken(token);
+                token=await Authorize();
+                progress.Text="Retrying the same private project request…";
+                await new Provisioner(token,state,Save,s=>progress.Text=s).Create();
+            }
             progress.Text="Google will now ask you to review the runtime permissions.";open=true;
         }
-        catch(ProbeFailure e){state.Status=e.Message;progress.Text=state.Pending.Length==0?"Setup stopped.":"A write is unresolved. Do not reset or repeat; inspect the test project.";try{Save();}catch{}}
-        catch{state.Status="GOOGLE_OR_NETWORK_ERROR";progress.Text="Setup stopped. Check the status before retrying.";try{Save();}catch{}}
+        catch(ProbeFailure e)
+        {
+            bool safeRetry=state.CanRetryRejectedCreate();
+            // Preserve the definite rejection even if the user cancels the
+            // subsequent consent/cache-clear step. Never expose tokens.
+            if(!safeRetry)state.Status=e.Message;
+            progress.Text=safeRetry?"Google connection needs another authorisation attempt ("+e.Message+").":
+                state.Pending.Length==0?"Setup stopped.":"A write is unresolved. Do not reset or repeat; inspect the test project.";
+            try{Save();}catch{}
+        }
+        catch
+        {
+            bool safeRetry=state.CanRetryRejectedCreate();
+            if(!safeRetry)state.Status="GOOGLE_OR_NETWORK_ERROR";
+            progress.Text=safeRetry?"Google authorisation could not be refreshed. Retry when ready.":"Setup stopped. Check the status before retrying.";
+            try{Save();}catch{}
+        }
         finally{busy=false;Refresh();}
         if(open)OpenSetup();
     }
@@ -467,7 +503,7 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-6",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-7",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
             state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
@@ -485,6 +521,34 @@ public sealed partial class MainActivity:Activity
         return t.GetProperty(name,BindingFlags.Instance|BindingFlags.Public)?.GetValue(result)
             ??t.GetMethod(name,Type.EmptyTypes)?.Invoke(result,null)
             ??t.GetMethod("Get"+name,Type.EmptyTypes)?.Invoke(result,null);
+    }
+    // Google Play services can retain an access token after server-side revocation.
+    // Clear only the token returned to this app; never log, persist or expose it.
+    async Task ClearCachedToken(string token)
+    {
+        try
+        {
+            var builder=new ClearTokenRequest.Builder();
+            builder.SetToken(token);
+            var listener=new VoidListener();
+            var task=Identity.GetAuthorizationClient(this).ClearToken(builder.Build());
+            task.AddOnSuccessListener(listener);task.AddOnFailureListener(listener);task.AddOnCanceledListener(listener);
+            await listener.Result.Task;
+            state.AuthCacheClears++;Save();
+        }
+        catch
+        {
+            state.AuthCacheClearFailures++;try{Save();}catch{}
+            throw new ProbeFailure("GOOGLE_TOKEN_CACHE_CLEAR_FAILED");
+        }
+    }
+    sealed class VoidListener:Java.Lang.Object,IOnSuccessListener,IOnFailureListener,IOnCanceledListener
+    {
+        public TaskCompletionSource<bool> Result {get;}=new();
+        // Task<Void> succeeds with null, unlike the authorization result.
+        public void OnSuccess(Java.Lang.Object? result)=>Result.TrySetResult(true);
+        public void OnFailure(Java.Lang.Exception e)=>Result.TrySetException(new ProbeFailure("GOOGLE_TOKEN_CACHE_CLEAR_FAILED"));
+        public void OnCanceled()=>Result.TrySetException(new ProbeFailure("GOOGLE_TOKEN_CACHE_CLEAR_CANCELLED"));
     }
     async Task<string> Authorize()
     {

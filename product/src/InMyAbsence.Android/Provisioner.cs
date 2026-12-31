@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using InMyAbsence.Core;
 
 namespace InMyAbsence.AndroidApp;
 public sealed class ProbeFailure(string reason):Exception(reason);
@@ -19,6 +20,8 @@ public sealed class BackendState
     public string Status {get;set;}="READY";
     public int AuthSilent {get;set;}
     public int AuthInteractive {get;set;}
+    public int AuthCacheClears {get;set;}
+    public int AuthCacheClearFailures {get;set;}
     public bool DeploymentsVerified {get;set;}
     public string EnrolCommitment {get;set;}="";
     public long EnrolDeadline {get;set;}
@@ -38,6 +41,9 @@ public sealed class BackendState
     public bool CloseManagementRevoked {get;set;}
     public bool ClosePermissionsOwnerConfirmed {get;set;}
     public bool CloseCompleted {get;set;}
+    public bool CanRetryRejectedCreate()=>SetupRecoveryRules.CanRetryRejectedCreate(Status,Pending,Title,
+        ScriptId.Length>0||PrivateId.Length>0||PublicId.Length>0||PrivateUrl.Length>0||PublicUrl.Length>0||
+        PrivateVersion>0||PublicVersion>0||DeploymentsVerified||AwaitingSetup,CloseRequested);
 }
 public static class Transport
 {
@@ -195,9 +201,21 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     }
     public async Task Create()
     {
-        Require(s.Title.Length==0&&s.Pending.Length==0,"ALREADY_ATTEMPTED");
-        s.Title="In-My-Absence-Preview-"+Guid.NewGuid().ToString("N")[..12];s.Pending="CREATE_PROJECT";save();
-        var j=await Req(HttpMethod.Post,Base,new{title=s.Title});s.ScriptId=Str(j,"scriptId");save();
+        bool retry=s.CanRetryRejectedCreate();
+        Require(!s.CloseRequested&&(retry||(s.Title.Length==0&&s.Pending.Length==0)),"ALREADY_ATTEMPTED");
+        if(!retry)s.Title="In-My-Absence-Preview-"+Guid.NewGuid().ToString("N")[..12];
+        // Before EACH POST, replace the retryable status with an unresolved-write fence.
+        // A crash or timeout cannot look like a definite HTTP 401 on the next launch.
+        s.Pending="CREATE_PROJECT";s.Status="CREATING_PROJECT";save();
+        JsonElement j;
+        try{j=await Req(HttpMethod.Post,Base,new{title=s.Title});}
+        catch(ProbeFailure e) when(e.Message=="GOOGLE_HTTP_401")
+        {
+            // A 401 from this authenticated HTTPS API is a definite authentication
+            // rejection; unlike a timeout/5xx, this request did not create a project.
+            s.Status="GOOGLE_HTTP_401";save();throw;
+        }
+        s.ScriptId=Str(j,"scriptId");save();
         await VerifyTitle();
         var f=await Req(HttpMethod.Get,Project+"/content");
         Require(!f.TryGetProperty("files",out var list)||list.EnumerateArray().All(x=>Str(x,"name")=="appsscript"&&Str(x,"type")=="JSON"),"PROJECT_NOT_EMPTY");

@@ -61,4 +61,14 @@ Check(edited.Single(x=>x.Id==first.Id).Revision==2&&edited.Single(x=>x.Id==secon
 Check(Refuses(()=>DraftRules.Save(edited,first.Id,1,individual,now+3)),"stale update refused");
 Check(Refuses(()=>DraftRules.Delete(edited,first.Id,1)),"stale delete refused");
 Check(DraftRules.Delete(edited,first.Id,2).Single()==second,"delete removes only selected record");
-Console.WriteLine($"PASS {n} local classifier, preview eligibility and draft assertions. No phone evidence yet.");
+// Only the definitive unauthorized first project POST can be retried.
+const string setupTitle="In-My-Absence-Preview-012345abcdef";
+Check(SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT",setupTitle,false,false),"definite first-create HTTP 401 recoverable");
+foreach(var s in new[]{"CREATING_PROJECT","GOOGLE_OR_NETWORK_ERROR","GOOGLE_HTTP_500","GOOGLE_HTTP_403","READY"})
+    Check(!SetupRecoveryRules.CanRetryRejectedCreate(s,"CREATE_PROJECT",setupTitle,false,false),"ambiguous or different outcome blocked: "+s);
+Check(!SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT",setupTitle,true,false),"known remote project/deployment evidence blocks retry");
+Check(!SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","VERIFY_DEPLOYMENTS",setupTitle,false,false),"later writes not retryable");
+Check(!SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT",setupTitle,false,true),"terminal closure blocks retry");
+Check(!SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT","unrelated project",false,false),"unrelated project title refused");
+Check(!SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT","In-My-Absence-Preview-012345abcXYZ",false,false),"unexpected project title refused");
+Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and setup recovery assertions. No phone evidence yet.");

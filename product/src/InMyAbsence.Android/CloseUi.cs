@@ -121,6 +121,13 @@ public sealed partial class MainActivity
         progress.Text="Revoking this app's Google authorisation…";
         try{await Transport.RevokeManagement(token);state.CloseManagementRevoked=true;Save();}
         catch{state.CloseManagementRevoked=false;Save();}
+        // Revocation acknowledgement is independent of the local cache. Avoid
+        // leaving a stale management token for a later fresh installation.
+        if(state.CloseManagementRevoked)
+        {
+            try{await ClearCachedToken(token);}
+            catch{/* Documented as a separate cache-clear failure; revocation still acknowledged. */}
+        }
     }
     void FinishCloseLocal()
     {
