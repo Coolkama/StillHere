@@ -3,3 +3,5 @@
 31 December 2026 — 0.1.6-preview: bounded fresh-install project-create HTTP 401 recovery, cache invalidation and re-authorisation; recover definitively rejected initial request without reinstall or duplicate project. Persistent unresolved-write fence preserved. Existing permanent signing key and package ID unchanged. Real delivery/monitoring disabled.
 
 Build correction: use Google Identity's static builder factory, as with the verified authorization binding.
+
+31 December 2026 — 0.1.7-preview: automatic bounded recovery of transient verified management requests, definite authorization rejections, setup enrolment verification and terminal closure receipts, automatic resumption of recorded safe recovery, durable check-in outbox retry, and an unresolved terminal version write fence. Existing signing identity and disabled real delivery/monitoring retained.

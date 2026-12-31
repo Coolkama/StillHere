@@ -1,6 +1,7 @@
 using Android.Content;
 using Android.Views;
 using Android.Widget;
+using InMyAbsence.Core;
 using Task=System.Threading.Tasks.Task;
 
 namespace InMyAbsence.AndroidApp;
@@ -52,10 +53,11 @@ public sealed partial class MainActivity
             "No real messages were ever enabled in this preview. Your local drafts can be removed here or by uninstalling. The inactive script project and synthetic Drive folder remain in your Google account."
             :PermissionCheckRequired?
             "The service is closed and its deployments are retired, but Google did not confirm every revocation. Check your Google connections, remove only this app and its current preview script entry, then confirm below. Other projects are not changed."
-            :"Please keep this installation until these checks finish. If interrupted, continue from here. No real messages can be sent.";
+            :state.CloseVersionPending?"We could not confirm the server update. Please keep this installation and copy the diagnostics for support."
+            :"Please keep this installation until these checks finish. We automatically resume interrupted closure when you reopen the app. No real messages can be sent.";
         foreach(var key in new[]{"closeRetry","closeGoogle","closeConfirmGoogle","closeDeleteDrafts","closeUninstall","closeCopy"})
         {buttons[key].Enabled=!busy;buttons[key].Alpha=busy?0.56f:1f;}
-        buttons["closeRetry"].Visibility=!state.CloseCompleted&&!PermissionCheckRequired?ViewStates.Visible:ViewStates.Gone;
+        buttons["closeRetry"].Visibility=!state.CloseCompleted&&!PermissionCheckRequired&&!state.CloseVersionPending?ViewStates.Visible:ViewStates.Gone;
         buttons["closeGoogle"].Visibility=PermissionCheckRequired||state.CloseCompleted?ViewStates.Visible:ViewStates.Gone;
         buttons["closeConfirmGoogle"].Visibility=PermissionCheckRequired?ViewStates.Visible:ViewStates.Gone;
         buttons["closeDeleteDrafts"].Visibility=state.CloseCompleted?ViewStates.Visible:ViewStates.Gone;
@@ -63,8 +65,8 @@ public sealed partial class MainActivity
     }
     async void CloseService()
     {
-        if(busy||state.CloseCompleted)return;
-        busy=true;
+        if(busy||state.CloseCompleted||state.CloseVersionPending)return;
+        autoCloseResumed=true;busy=true;
         try
         {
             // Never permit normal operations again after explicit closure. Persist first.
@@ -75,13 +77,15 @@ public sealed partial class MainActivity
             {
                 progress.Text="Confirming access to your own Google project…";
                 string token=await Authorize();
-                var api=new Provisioner(token,state,Save,s=>progress.Text=s);
+                var api=new Provisioner(token,state,Save,s=>progress.Text=s,RefreshGoogleToken);
                 if(!state.CloseServerConfirmed)
                 {
                     progress.Text="Preparing the terminal preview deployment…";
                     await api.PrepareClose();
                     progress.Text="Closing service and checking scheduled tasks…";
-                    await Device.CloseOperation(this,state,false);
+                    await Recovery.Run(()=>Device.CloseOperation(this,state,false),
+                        e=>Recovery.IsTransient(e)||e is ProbeFailure p&&RecoveryRules.CanWaitForCloseReceipt(p.Message),
+                        ()=>progress.Text="Waiting for the server to confirm closure…");
                     state.CloseServerConfirmed=true;Save();
                 }
                 if(!state.CloseRuntimeAttempted)
@@ -99,7 +103,7 @@ public sealed partial class MainActivity
                 progress.Text="Retiring the two verified deployments…";
                 if(!state.ClosePublicArchived)await api.ArchiveForClose(false);
                 if(!state.ClosePrivateArchived)await api.ArchiveForClose(true);
-                await TryRevokeManagement(token);
+                await TryRevokeManagement(api.CurrentToken);
             }
             else if(!state.CloseManagementAttempted)
             {
@@ -110,8 +114,8 @@ public sealed partial class MainActivity
             if(PermissionConfirmed)FinishCloseLocal();
             else progress.Text="Service closed; Google account access needs your confirmation.";
         }
-        catch(ProbeFailure e){progress.Text="Closure needs attention: "+e.Message+". Continue closing service to retry. Keep this installation.";}
-        catch{progress.Text="Closure interrupted or not confirmed. Continue closing service to retry. Keep this installation.";}
+        catch(ProbeFailure e){state.Status=e.Message;try{Save();}catch{}progress.Text="Closure progress is saved. Please keep this installation."+(state.CloseVersionPending?" Copy the diagnostics for support.":" The app will resume the checks when reopened.");}
+        catch{state.Status="CLOSE_INTERRUPTED";try{Save();}catch{}progress.Text="Closure progress is saved. Please keep this installation."+(state.CloseVersionPending?" Copy the diagnostics for support.":" The app will resume the checks when reopened.");}
         finally{busy=false;Refresh();}
     }
     async Task TryRevokeManagement(string token)

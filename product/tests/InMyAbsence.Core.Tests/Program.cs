@@ -71,4 +71,18 @@ Check(!SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","VERIFY_DEPLO
 Check(!SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT",setupTitle,false,true),"terminal closure blocks retry");
 Check(!SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT","unrelated project",false,false),"unrelated project title refused");
 Check(!SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT","In-My-Absence-Preview-012345abcXYZ",false,false),"unexpected project title refused");
-Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and setup recovery assertions. No phone evidence yet.");
+foreach(int code in new[]{408,429,500,502,503,504})
+{
+    Check(RecoveryRules.TransientStatus("GOOGLE_HTTP_"+code),"transient management "+code);
+    Check(RecoveryRules.TransientStatus("TEMPORARY_HTTP_"+code),"transient endpoint "+code);
+}
+foreach(int code in new[]{400,401,403,404,409,501})
+    Check(!RecoveryRules.TransientStatus("GOOGLE_HTTP_"+code),"do not retry HTTP "+code);
+Check(RecoveryRules.CanRepeatManagement("GET")&&RecoveryRules.CanRepeatManagement("PUT"),"read and exact replacement can retry");
+Check(!RecoveryRules.CanRepeatManagement("POST")&&!RecoveryRules.CanRepeatManagement("DELETE"),"no blind creation or deletion retries");
+Check(RecoveryRules.CanWaitForSetup("WAITING_FOR_OWNER_APPROVAL_OR_REFUSED"),"bounded setup propagation wait");
+Check(RecoveryRules.CanWaitForCloseReceipt("ENDPOINT_NOT_JSON"),"bounded terminal endpoint propagation wait");
+foreach(var error in new[]{"ACK_SIGNATURE_INVALID","ACK_NONCE_MISMATCH","BACKEND_REFUSED","RUNTIME_OR_PRIVACY_NOT_VERIFIED"})
+    Check(!RecoveryRules.CanWaitForSetup(error)&&!RecoveryRules.CanWaitForCloseReceipt(error),"security failures stop: "+error);
+Check(RecoveryRules.MaxImmediateAttempts==3&&RecoveryRules.DelayMs(2)>RecoveryRules.DelayMs(1),"bounded increasing delay");
+Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and recovery assertions. No phone evidence yet.");

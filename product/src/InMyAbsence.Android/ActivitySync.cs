@@ -197,6 +197,8 @@ public static class ActivitySync
                     j.GetProperty("lastObserved").GetInt64()!=s.PendingObserved)throw new ProbeFailure("ACK_EVENT_MISMATCH");
                 ReadLedger(s,j);ClearPending(s);s.Status="ACKNOWLEDGED";Save(c,s);return true;
             }
+            catch(ProbeFailure e) when(RecoveryRules.TransientStatus(e.Message))
+            {s.Halted=s.Attempts>=PreviewRules.MaxAttempts;s.Status=s.Halted?"PENDING_RETRY_LIMIT":"PENDING_NETWORK_OR_UNKNOWN";Save(c,s);return s.Halted;}
             catch(ProbeFailure e){s.Halted=true;s.Status=e.Message;Save(c,s);return true;}
             catch{ s.Halted=s.Attempts>=PreviewRules.MaxAttempts;s.Status=s.Halted?"PENDING_RETRY_LIMIT":"PENDING_NETWORK_OR_UNKNOWN";Save(c,s);return s.Halted; }
         }

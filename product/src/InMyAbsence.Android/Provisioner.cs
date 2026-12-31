@@ -32,6 +32,7 @@ public sealed class BackendState
     // including background workers, before any remote mutation.
     public bool CloseRequested {get;set;}
     public int CloseVersion {get;set;}
+    public bool CloseVersionPending {get;set;}
     public bool CloseServerConfirmed {get;set;}
     public bool CloseRuntimeAttempted {get;set;}
     public bool CloseRuntimeRevoked {get;set;}
@@ -69,6 +70,7 @@ public static class Transport
                 if(res.Headers.Location is null)throw new ProbeFailure("REDIRECT_FAILED");
                 uri=new Uri(uri,res.Headers.Location);body=null;continue;
             }
+            if(RecoveryRules.TransientHttp((int)res.StatusCode))throw new ProbeFailure("TEMPORARY_HTTP_"+(int)res.StatusCode);
             if(!res.IsSuccessStatusCode||res.Content.Headers.ContentType?.MediaType!="application/json")throw new ProbeFailure("ENDPOINT_NOT_JSON");
             var raw=await res.Content.ReadAsStringAsync();
             if(raw.Length>16000)throw new ProbeFailure("RESPONSE_TOO_LARGE");
@@ -87,6 +89,7 @@ public static class Transport
     {
         // Owner endpoint must not respond with its setup page to an anonymous request.
         using var r=await Anonymous.GetAsync(url);
+        if(RecoveryRules.TransientHttp((int)r.StatusCode))throw new ProbeFailure("TEMPORARY_HTTP_"+(int)r.StatusCode);
         if((int)r.StatusCode is 401 or 403 or 404) return true;
         if(((int)r.StatusCode is 301 or 302 or 303) && r.Headers.Location is Uri u &&
             u.IsAbsoluteUri&&u.Scheme=="https"&&u.Host=="accounts.google.com")return true;
@@ -100,7 +103,7 @@ public static class Transport
         return false;
     }
 }
-public sealed class Provisioner(string token,BackendState s,Action save,Action<string> report)
+public sealed class Provisioner(string token,BackendState s,Action save,Action<string> report,Func<string,Task<string>>? refreshToken=null)
 {
     const string Base="https://script.googleapis.com/v1/projects";
     const string Stage="IMA-1";
@@ -128,9 +131,28 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     static void Require(bool b,string error){if(!b)throw new ProbeFailure(error);}
     static bool Safe(string s)=>Regex.IsMatch(s,@"\A[A-Za-z0-9_-]{10,200}\z");
     string Project=>Base+"/"+s.ScriptId;
+    string activeToken=token;
+    public string CurrentToken=>activeToken;
     async Task<JsonElement> Req(HttpMethod method,string path,object? obj=null)
     {
-        using var req=new HttpRequestMessage(method,path);req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        // The initial create has its own durable, exact 401 recovery fence.
+        // For later operations only a definitive 401 permits a fresh-token replay.
+        bool initial=method==HttpMethod.Post&&path==Base;
+        bool refreshed=false;
+        return await Recovery.Run(async()=>
+        {
+            try{return await ReqOnce(method,path,obj);}
+            catch(ProbeFailure e) when(e.Message=="GOOGLE_HTTP_401"&&!initial&&!refreshed&&refreshToken is not null)
+            {
+                refreshed=true;activeToken=await refreshToken(activeToken);
+                return await ReqOnce(method,path,obj);
+            }
+        },e=>RecoveryRules.CanRepeatManagement(method.Method)&&Recovery.IsTransient(e),
+            ()=>report("Waiting for Google to respond…"));
+    }
+    async Task<JsonElement> ReqOnce(HttpMethod method,string path,object? obj)
+    {
+        using var req=new HttpRequestMessage(method,path);req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",activeToken);
         if(obj is not null)req.Content=new StringContent(JsonSerializer.Serialize(obj),Encoding.UTF8,"application/json");
         using var r=await Transport.Management.SendAsync(req);
         var raw=await r.Content.ReadAsStringAsync();
@@ -244,15 +266,20 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         Require(ValidateDeployment(pub,false,current,s.PublicId)==s.PublicUrl,"ENDPOINT_MISMATCH");
         if(s.CloseVersion==0)
         {
+            Require(!s.CloseVersionPending,"CLOSE_VERSION_WRITE_UNRESOLVED");
             // A response may be lost after uploading HEAD. Retry only if HEAD matches
             // the original public source or this exact terminal source.
             var expected=CloseFiles();
             try{await VerifyAssets(false);}catch(ProbeFailure){await VerifyFiles(expected);}
             await Req(HttpMethod.Put,Project+"/content",new {files=expected});
             await VerifyFiles(expected);
-            var ver=await Req(HttpMethod.Post,Project+"/versions",new {description="IMA-1 terminal preview closure"});
+            s.CloseVersionPending=true;save();
+            JsonElement ver;
+            try{ver=await Req(HttpMethod.Post,Project+"/versions",new {description="IMA-1 terminal preview closure"});}
+            catch(ProbeFailure ex) when(ex.Message=="GOOGLE_HTTP_401")
+            {s.CloseVersionPending=false;save();throw;}
             s.CloseVersion=ver.GetProperty("versionNumber").GetInt32();
-            Require(s.CloseVersion>0,"CLOSE_VERSION_MISSING");save();
+            Require(s.CloseVersion>0,"CLOSE_VERSION_MISSING");s.CloseVersionPending=false;save();
         }
         await VerifyFiles(CloseFiles(),s.CloseVersion);
         if(current!=s.CloseVersion)
@@ -267,7 +294,9 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         try{return await Req(HttpMethod.Get,path);}
         catch(ProbeFailure e) when(e.Message=="GOOGLE_HTTP_404"){return null;}
     }
-    public async Task ArchiveForClose(bool owner)
+    public Task ArchiveForClose(bool owner)=>Recovery.Run(()=>ArchiveForCloseOnce(owner),Recovery.IsTransient,
+        ()=>report("Checking the retired deployment again…"));
+    async Task ArchiveForCloseOnce(bool owner)
     {
         Require(s.CloseRequested&&s.CloseServerConfirmed&&s.CloseVersion>0,"CLOSE_RECEIPT_REQUIRED");
         await VerifyTitle();
