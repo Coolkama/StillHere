@@ -26,6 +26,16 @@ public static class LocalDraftStore
     {
         var k=KeyStore.GetInstance("AndroidKeyStore")!;k.Load(null);return k;
     }
+    // Explicit destructive choice on the terminal screen, separate from closing service.
+    public static void RemoveAll(Context c)
+    {
+        lock(Gate)
+        {
+            using var ks=Store();if(ks.ContainsAlias(Alias))ks.DeleteEntry(Alias);
+            using var e=Prefs(c).Edit()!;
+            if(!e.Clear()!.Commit())throw new ProbeFailure("DRAFT_CLEAR_FAILED");
+        }
+    }
     public static List<LocalDraft> Read(Context c)
     {
         lock(Gate)return ReadCore(c);

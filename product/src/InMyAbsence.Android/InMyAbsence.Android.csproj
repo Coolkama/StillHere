@@ -7,7 +7,7 @@
     <ApplicationId>com.coolkama.inmyabsence</ApplicationId>
     <ApplicationTitle>In My Absence</ApplicationTitle>
     <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.4-preview</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>0.1.5-preview</ApplicationDisplayVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AndroidPackageFormats>apk</AndroidPackageFormats>

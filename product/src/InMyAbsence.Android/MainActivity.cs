@@ -177,7 +177,13 @@ public sealed partial class MainActivity:Activity
         simulationStatus=Label(diagnostic,"",15);
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        MutedLabel(diagnostic,"Version 0.1.4-preview",12);
+        MutedLabel(diagnostic,"Version 0.1.5-preview",12);
+
+        var closeCard=Card(settingsPage);
+        Label(closeCard,"Close your service",18,true);
+        MutedLabel(closeCard,"Stop this service permanently and remove its Google access before uninstalling. Losing or uninstalling your phone alone does not close it.");
+        Add(closeCard,"closeBegin","Disconnect and close service",BeginClose);
+        BuildClosePage(layout);
 
         navigation=new LinearLayout(this){Orientation=Orientation.Horizontal};
         navigation.SetPadding(Dp(8),Dp(5),Dp(8),Dp(4));
@@ -217,6 +223,7 @@ public sealed partial class MainActivity:Activity
         if(status is not null&&!busy)
         {
             Refresh();
+            if(state.CloseRequested)return;
             if(state.AwaitingSetup&&state.DeploymentsVerified&&state.Pending.Length==0)Finish(true);
             else if(state.Status=="SETUP_COMPLETE")ActivityAction(async()=>{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);});
         }
@@ -251,13 +258,14 @@ public sealed partial class MainActivity:Activity
     }
     void Navigate(string page)
     {
-        if(busy||state.Status!="SETUP_COMPLETE"||!navigationButtons.ContainsKey(page))return;
+        if(busy||state.CloseRequested||state.Status!="SETUP_COMPLETE"||!navigationButtons.ContainsKey(page))return;
         currentPage=page;Refresh();contentScroll.ScrollTo(0,0);
     }
     void ShowPages()
     {
-        bool complete=state.Status=="SETUP_COMPLETE"&&state.Pending.Length==0&&!state.AwaitingSetup;
-        setupPage.Visibility=complete?ViewStates.Gone:ViewStates.Visible;
+        bool complete=!state.CloseRequested&&state.Status=="SETUP_COMPLETE"&&state.Pending.Length==0&&!state.AwaitingSetup;
+        closePage.Visibility=state.CloseRequested?ViewStates.Visible:ViewStates.Gone;
+        setupPage.Visibility=complete||state.CloseRequested?ViewStates.Gone:ViewStates.Visible;
         navigation.Visibility=complete?ViewStates.Visible:ViewStates.Gone;
         if(!complete&&(state.Title.Length>0||state.Pending.Length>0||state.AwaitingSetup||state.Status!="READY"))setupStep=2;
         welcomeCard.Visibility=setupStep==0?ViewStates.Visible:ViewStates.Gone;
@@ -369,6 +377,7 @@ public sealed partial class MainActivity:Activity
     }
     void Refresh()
     {
+        if(state.CloseRequested){ShowPages();RefreshClose();return;}
         ConnectionResult d;
         try{d=Device.Read(this);}catch{d=new ConnectionResult{Status="LOCAL_RESULT_INVALID"};}
         status.Text=d.Connected?"Your private space is connected.":state.AwaitingSetup?"Finish Google's permissions to connect.":state.Status=="READY"?"Ready when you are.":state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?"Google requires a one-time setting. Open the settings below, enable Google Apps Script API, then return.":"Connection setup needs attention: "+state.Status;
@@ -385,6 +394,7 @@ public sealed partial class MainActivity:Activity
         buttons["settings"].Visibility=state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?ViewStates.Visible:ViewStates.Gone;
         buttons["connectBack"].Visibility=state.Status=="READY"&&state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
         buttons["setupCopy"].Visibility=state.Status!="READY"||state.Pending.Length>0?ViewStates.Visible:ViewStates.Gone;
+        buttons["closeBegin"].Enabled=!busy&&state.DeploymentsVerified&&state.Status=="SETUP_COMPLETE"&&KeyVault.IsDeviceKey(this);
         ShowPages();
         try
         {
@@ -415,12 +425,12 @@ public sealed partial class MainActivity:Activity
     }
     void OpenSetup()
     {
-        if(!state.DeploymentsVerified||!state.AwaitingSetup||!Transport.IsEndpoint(state.PrivateUrl,state.PrivateId))return;
+        if(state.CloseRequested||!state.DeploymentsVerified||!state.AwaitingSetup||!Transport.IsEndpoint(state.PrivateUrl,state.PrivateId))return;
         StartActivity(new Intent(Intent.ActionView,global::Android.Net.Uri.Parse(state.PrivateUrl)));
     }
     async void StartSetup()
     {
-        if(busy||state.Title.Length>0||state.Pending.Length>0)return;
+        if(busy||state.CloseRequested||state.Title.Length>0||state.Pending.Length>0)return;
         busy=true;Refresh();progress.Text="Connecting to Google…";bool open=false;
         try
         {
@@ -443,7 +453,7 @@ public sealed partial class MainActivity:Activity
     }
     async void Finish(bool resume)
     {
-        if(busy||!state.DeploymentsVerified||state.Pending.Length>0)return;
+        if(busy||state.CloseRequested||!state.DeploymentsVerified||state.Pending.Length>0)return;
         busy=true;Refresh();progress.Text="Verifying your secure connection…";
         try
         {
@@ -457,10 +467,11 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-5",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-6",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
             state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
+            closure=new {state.CloseRequested,state.CloseServerConfirmed,state.CloseRuntimeAttempted,state.CloseRuntimeRevoked,state.ClosePublicArchived,state.ClosePrivateArchived,state.CloseManagementAttempted,state.CloseManagementRevoked,state.ClosePermissionsOwnerConfirmed,state.CloseCompleted},
             observation=ActivityEngine.Read(this),usageAccess=ActivityEngine.HasAccess(this),
             preview=RedactedPreview(ActivitySync.Read(this))},new JsonSerializerOptions{WriteIndented=true});
         var clip=(global::Android.Content.ClipboardManager)GetSystemService(ClipboardService)!;

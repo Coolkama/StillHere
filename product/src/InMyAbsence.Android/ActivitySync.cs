@@ -39,11 +39,21 @@ public static class ActivitySync
         using var edit=Prefs(c).Edit()!;
         if(!edit.PutString("state",JsonSerializer.Serialize(s))!.Commit())throw new ProbeFailure("LOCAL_OUTBOX_WRITE_FAILED");
     }
+    public static bool IsClosing(Context c)
+    {
+        try{return (JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new InvalidOperationException()).CloseRequested;}
+        catch{return true;} // Unreadable closure state must never permit activity.
+    }
+    public static void ClearClosedHistory(Context c)
+    {
+        using var e=Prefs(c).Edit()!;
+        if(!e.Clear()!.Commit())throw new ProbeFailure("PREVIEW_HISTORY_CLEAR_FAILED");
+    }
     static BackendState Backend(Context c)
     {
         var b=JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new ProbeFailure("LOCAL_BACKEND_INVALID");
         var d=Device.Read(c);
-        if(b.Status!="SETUP_COMPLETE"||b.AwaitingSetup||!b.DeploymentsVerified||b.Pending.Length>0||
+        if(b.CloseRequested||b.Status!="SETUP_COMPLETE"||b.AwaitingSetup||!b.DeploymentsVerified||b.Pending.Length>0||
             !d.Connected||!d.NegativeTests||!KeyVault.IsDeviceKey(c)||!Transport.IsEndpoint(b.PublicUrl,b.PublicId))
             throw new ProbeFailure("VERIFY_CONNECTION_FIRST");
         return b;
@@ -125,6 +135,19 @@ public static class ActivitySync
         }
         finally{Gate.Release();}
     }
+    public static async Task FreezeForClose(Context c)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            // Wait for any in-flight send to finish, then stop observation and remove
+            // the pending preview outbox. The persistent backend fence prevents new work.
+            ActivityEngine.Stop(c);
+            var s=Read(c);ClearPending(s);s.Status="SERVICE_CLOSING";Save(c,s);
+            WorkManager.GetInstance(c).CancelUniqueWork(WorkName);
+        }
+        finally{Gate.Release();}
+    }
     public static async Task Discard(Context c)
     {
         await Gate.WaitAsync();
@@ -149,6 +172,7 @@ public static class ActivitySync
         await Gate.WaitAsync();
         try
         {
+            if(IsClosing(c))return true;
             var s=Read(c);
             if(s.PendingId.Length==0||s.Halted)return true;
             if(s.PendingSource==PreviewRules.Unlock)
@@ -180,6 +204,7 @@ public static class ActivitySync
     }
     public static void Schedule(Context c)
     {
+        if(IsClosing(c))return;
         var builder=new OneTimeWorkRequest.Builder(Java.Lang.Class.FromType(typeof(PreviewFlushWorker)));
         builder.SetConstraints(new Constraints.Builder().SetRequiredNetworkType(NetworkType.Connected).Build());
         WorkManager.GetInstance(c).EnqueueUniqueWork(WorkName,ExistingWorkPolicy.Keep,(OneTimeWorkRequest)builder.Build());

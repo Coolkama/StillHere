@@ -57,6 +57,12 @@ public static class KeyVault
             return secret;
         }catch{CryptographicOperations.ZeroMemory(secret);throw;}
     }
+    public static void Remove(Context c)
+    {
+        using var store=Store();if(store.ContainsAlias(Alias))store.DeleteEntry(Alias);
+        using var e=Prefs(c).Edit()!;
+        if(!e.Clear()!.Commit())throw new ProbeFailure("KEY_RECORD_CLEAR_FAILED");
+    }
     public static void Promote(Context c,byte[] deviceKey)
     {
         if(deviceKey.Length!=32)throw new ProbeFailure("DEVICE_KEY_INVALID");
@@ -114,6 +120,27 @@ public static class Device
         return j.Clone();
     }
     internal static async Task<JsonElement> Post(BackendState p,object request)=>await Transport.Web(p.PublicUrl,JsonSerializer.Serialize(request));
+    public static void ClearConnection(Context c)
+    {
+        using var e=Prefs(c).Edit()!;
+        if(!e.Clear()!.Commit())throw new ProbeFailure("CONNECTION_CLEAR_FAILED");
+    }
+    public static async Task CloseOperation(Context c,BackendState s,bool revoke)
+    {
+        if(!s.CloseRequested||s.CloseVersion<=0||!KeyVault.IsDeviceKey(c)||
+            !Transport.IsEndpoint(s.PublicUrl,s.PublicId))throw new ProbeFailure("CLOSE_DEVICE_INVALID");
+        byte[] bytes=KeyVault.ReadOrCreate(c,false);
+        try
+        {
+            string key=Convert.ToBase64String(bytes);
+            var q=Request(key,revoke?"revokeRuntime":"closeService","{}");
+            var j=Verify(await Post(s,q),q.nonce,key);
+            if(Str(j,"status")!=(revoke?"RUNTIME_REVOKED":"SERVICE_CLOSED")||
+                !j.GetProperty("revoked").GetBoolean()||j.GetProperty("triggerCount").GetInt32()!=0||
+                (!revoke&&Str(j,"marker")=="PENDING_SIMULATION"))throw new ProbeFailure("CLOSE_ACK_INVALID");
+        }
+        finally{CryptographicOperations.ZeroMemory(bytes);}
+    }
     public static async Task<ConnectionResult> Complete(Context c,BackendState p)
     {
         var result=Read(c);

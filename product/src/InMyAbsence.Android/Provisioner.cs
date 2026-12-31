@@ -25,6 +25,19 @@ public sealed class BackendState
     public bool AwaitingSetup {get;set;}
     public int BrowserReturns {get;set;}
     public int ResumeChecks {get;set;}
+    // Durable terminal workflow. CloseRequested blocks all normal preview traffic,
+    // including background workers, before any remote mutation.
+    public bool CloseRequested {get;set;}
+    public int CloseVersion {get;set;}
+    public bool CloseServerConfirmed {get;set;}
+    public bool CloseRuntimeAttempted {get;set;}
+    public bool CloseRuntimeRevoked {get;set;}
+    public bool ClosePublicArchived {get;set;}
+    public bool ClosePrivateArchived {get;set;}
+    public bool CloseManagementAttempted {get;set;}
+    public bool CloseManagementRevoked {get;set;}
+    public bool ClosePermissionsOwnerConfirmed {get;set;}
+    public bool CloseCompleted {get;set;}
 }
 public static class Transport
 {
@@ -56,6 +69,13 @@ public static class Transport
             using var d=JsonDocument.Parse(raw);return d.RootElement.Clone();
         }
         throw new ProbeFailure("REDIRECT_LIMIT");
+    }
+    // OAuth token exists only in memory; never persist, log, or place it in a URL.
+    public static async Task RevokeManagement(string token)
+    {
+        using var body=new FormUrlEncodedContent(new Dictionary<string,string>{{"token",token}});
+        using var response=await Management.PostAsync("https://oauth2.googleapis.com/revoke",body);
+        if((int)response.StatusCode!=200)throw new ProbeFailure("MANAGEMENT_REVOCATION_NOT_CONFIRMED");
     }
     public static async Task<bool> PrivateDenied(string url)
     {
@@ -113,7 +133,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
             if((int)r.StatusCode==403&&raw.Contains("User has not enabled the Apps Script API",StringComparison.OrdinalIgnoreCase))throw new ProbeFailure("ACCOUNT_SCRIPT_API_DISABLED");
             throw new ProbeFailure("GOOGLE_HTTP_"+(int)r.StatusCode);
         }
-        using var d=JsonDocument.Parse(raw);return d.RootElement.Clone();
+        using var d=JsonDocument.Parse(string.IsNullOrWhiteSpace(raw)?"{}":raw);return d.RootElement.Clone();
     }
     static bool EqJson(JsonElement a,JsonElement b)
     {
@@ -128,11 +148,12 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         var j=await Req(HttpMethod.Get,Project);
         Require(Str(j,"scriptId")==s.ScriptId&&Str(j,"title")==s.Title,"PROJECT_IDENTITY_MISMATCH");
     }
-    async Task VerifyAssets(bool owner,int version=0)
+    Task VerifyAssets(bool owner,int version=0)=>VerifyFiles(Files(owner),version);
+    async Task VerifyFiles(FileAsset[] expected,int version=0)
     {
         var j=await Req(HttpMethod.Get,Project+"/content"+(version==0?"":"?versionNumber="+version));
         var returned=j.GetProperty("files").EnumerateArray().ToArray();
-        var expected=Files(owner);Require(returned.Length==expected.Length,"FILES_MISMATCH");
+        Require(returned.Length==expected.Length,"FILES_MISMATCH");
         foreach(var f in expected)
         {
             var r=returned.Single(x=>Str(x,"name")==f.name);
@@ -184,6 +205,67 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         report("Creating separate public signed endpoint.");s.PublicVersion=await UploadAndVersion(false);save();await Deploy(false,s.PublicVersion);
         s.Pending="VERIFY_DEPLOYMENTS";save();
         await VerifyDeployments();s.Pending="";s.Status="WAITING_FOR_GOOGLE";s.DeploymentsVerified=true;s.AwaitingSetup=true;save();
+    }
+    FileAsset[] CloseFiles()=>[new("appsscript","JSON",Manifest(false)),new("Code","SERVER_JS",Asset("Common.txt")+"\n"+Asset("Close.txt"))];
+
+    // Retain the original deployment identity/URL, never create a second live endpoint.
+    // Check both exact recorded versions/configurations before changing any code.
+    public async Task PrepareClose()
+    {
+        Require(s.CloseRequested&&s.DeploymentsVerified&&!s.AwaitingSetup&&s.Pending.Length==0&&
+            Safe(s.PublicId)&&Safe(s.PrivateId)&&s.PublicId!=s.PrivateId,"CLOSE_LOCAL_STATE_INVALID");
+        await VerifyTitle();
+        await VerifyAssets(true,s.PrivateVersion);
+        await VerifyAssets(false,s.PublicVersion);
+        var priv=await Req(HttpMethod.Get,Project+"/deployments/"+s.PrivateId);
+        Require(ValidateDeployment(priv,true,s.PrivateVersion,s.PrivateId)==s.PrivateUrl,"ENDPOINT_MISMATCH");
+        string path=Project+"/deployments/"+s.PublicId;
+        var pub=await Req(HttpMethod.Get,path);
+        int current=pub.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();
+        Require(current==s.PublicVersion||(s.CloseVersion>0&&current==s.CloseVersion),"CLOSE_DEPLOYMENT_CHANGED");
+        Require(ValidateDeployment(pub,false,current,s.PublicId)==s.PublicUrl,"ENDPOINT_MISMATCH");
+        if(s.CloseVersion==0)
+        {
+            // A response may be lost after uploading HEAD. Retry only if HEAD matches
+            // the original public source or this exact terminal source.
+            var expected=CloseFiles();
+            try{await VerifyAssets(false);}catch(ProbeFailure){await VerifyFiles(expected);}
+            await Req(HttpMethod.Put,Project+"/content",new {files=expected});
+            await VerifyFiles(expected);
+            var ver=await Req(HttpMethod.Post,Project+"/versions",new {description="IMA-1 terminal preview closure"});
+            s.CloseVersion=ver.GetProperty("versionNumber").GetInt32();
+            Require(s.CloseVersion>0,"CLOSE_VERSION_MISSING");save();
+        }
+        await VerifyFiles(CloseFiles(),s.CloseVersion);
+        if(current!=s.CloseVersion)
+        {
+            await Req(HttpMethod.Put,path,new {deploymentConfig=new {scriptId=s.ScriptId,versionNumber=s.CloseVersion,manifestFileName="appsscript",description=PublicDescription}});
+        }
+        pub=await Req(HttpMethod.Get,path);
+        Require(ValidateDeployment(pub,false,s.CloseVersion,s.PublicId)==s.PublicUrl,"CLOSE_DEPLOYMENT_UNVERIFIED");
+    }
+    async Task<JsonElement?> ReadDeployment(string path)
+    {
+        try{return await Req(HttpMethod.Get,path);}
+        catch(ProbeFailure e) when(e.Message=="GOOGLE_HTTP_404"){return null;}
+    }
+    public async Task ArchiveForClose(bool owner)
+    {
+        Require(s.CloseRequested&&s.CloseServerConfirmed&&s.CloseVersion>0,"CLOSE_RECEIPT_REQUIRED");
+        await VerifyTitle();
+        string id=owner?s.PrivateId:s.PublicId,url=owner?s.PrivateUrl:s.PublicUrl;
+        Require(Safe(id)&&Transport.IsEndpoint(url,id),"CLOSE_ENDPOINT_INVALID");
+        string path=Project+"/deployments/"+id;
+        var existing=await ReadDeployment(path);
+        if(existing.HasValue)
+        {
+            Require(ValidateDeployment(existing.Value,owner,owner?s.PrivateVersion:s.CloseVersion,id)==url,"CLOSE_DEPLOYMENT_CHANGED");
+            await Req(HttpMethod.Delete,path);
+        }
+        Require(!(await ReadDeployment(path)).HasValue,"DEPLOYMENT_STILL_PRESENT");
+        // Verify project identity/access again: not a failed authentication masquerading as absence.
+        await VerifyTitle();
+        if(owner)s.ClosePrivateArchived=true;else s.ClosePublicArchived=true;save();
     }
     async Task VerifyDeployments()
     {

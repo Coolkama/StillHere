@@ -1,0 +1,47 @@
+// Terminal preview-only deployment, installed only after the owner requests closure.
+// No enrolment, activity, arming, email delivery, or scheduled task creation exists here.
+function doGet(){return json_({stage:STAGE,status:'CLOSING',realDeliveryEnabled:false,realMonitoringEnabled:false});}
+function deny_(){return json_({stage:STAGE,success:false,error:'UNAUTHORIZED'});}
+function signed_(key,nonce,data){
+  const payload=JSON.stringify(Object.assign({stage:STAGE,success:true,realDeliveryEnabled:false,realMonitoringEnabled:false},data));
+  return json_({stage:STAGE,nonce,payload,signature:hmac_('response\n'+nonce+'\n'+payload,key)});
+}
+function doPost(e){
+  try{
+    const raw=e&&e.postData&&e.postData.contents;
+    if(typeof raw!=='string'||raw.length>4096)return deny_();
+    const q=JSON.parse(raw);
+    if(!q||Object.keys(q).sort().join(',')!=='nonce,operation,payload,signature,timestamp'||
+      !['closeService','revokeRuntime'].includes(q.operation)||q.payload!=='{}'||
+      !Number.isSafeInteger(q.timestamp)||Math.abs(Date.now()-q.timestamp)>TOLERANCE||
+      typeof q.nonce!=='string'||!/^[a-f0-9]{32}$/.test(q.nonce)||
+      typeof q.signature!=='string'||!/^[A-Za-z0-9+/]{43}=$/.test(q.signature))return deny_();
+    return locked_(()=>{
+      const p=props_(),key=p.getProperty(PREFIX+'KEY'),email=Session.getEffectiveUser().getEmail();
+      if(!key||!email||!eq_(p.getProperty(PREFIX+'OWNER'),ownerHash_(email))||
+        Math.abs(Date.now()-q.timestamp)>TOLERANCE||
+        !eq_(hmac_(q.operation+'\n'+q.timestamp+'\n'+q.nonce+'\n'+q.payload,key),q.signature))return deny_();
+      if(q.operation==='closeService'){
+        // Terminal fence comes FIRST. Older normal public and private versions reject revoked state.
+        p.setProperties({[PREFIX+'REVOKED']:'YES',[PREFIX+'APPROVED']:'NO'});
+        const ledgerKey=PREFIX+'PREVIEW_LEDGER',l=JSON.parse(p.getProperty(ledgerKey)||'{"marker":"IDLE","cancellations":0}');
+        if(l.marker==='PENDING_SIMULATION'){l.marker='CANCELLED_SIMULATION';l.cancellations=(l.cancellations||0)+1;}
+        p.setProperty(ledgerKey,JSON.stringify(l));
+        // Only this dedicated project, not any other Apps Script project.
+        ScriptApp.getProjectTriggers().forEach(t=>ScriptApp.deleteTrigger(t));
+        if(ScriptApp.getProjectTriggers().length!==0)return deny_();
+        p.setProperties({[PREFIX+'CLOSED']:'YES',[PREFIX+'NONCES']:'{}'});
+        return signed_(key,q.nonce,{status:'SERVICE_CLOSED',revoked:true,triggerCount:0,marker:l.marker});
+      }
+      if(p.getProperty(PREFIX+'CLOSED')!=='YES'||p.getProperty(PREFIX+'REVOKED')!=='YES'||
+         ScriptApp.getProjectTriggers().length!==0)return deny_();
+      // The device now has a separate signed closure receipt. Remove the remote key before
+      // invalidating runtime authorization. A lost/failed response is NOT proof of revocation:
+      // Android retires the deployments and requires a manual Google account check.
+      const response=signed_(key,q.nonce,{status:'RUNTIME_REVOKED',revoked:true,triggerCount:0});
+      p.deleteProperty(PREFIX+'KEY');p.deleteProperty(PREFIX+'NONCES');
+      ScriptApp.invalidateAuth();
+      return response;
+    });
+  }catch(e){return deny_();}
+}

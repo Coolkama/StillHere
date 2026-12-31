@@ -121,7 +121,7 @@ public static class ActivityEngine
         lock (Gate)
         {
             var s = Load(c);
-            if (!s.Running) return;
+            if (!s.Running || ActivitySync.IsClosing(c)) return;
             var now = Now;
             var elapsed = global::Android.OS.SystemClock.ElapsedRealtime();
             if (background) { s.LastWorker = now; s.BackgroundRuns++; }

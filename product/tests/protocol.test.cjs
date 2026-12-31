@@ -67,4 +67,37 @@ now=deadline+1;reject(enrol());eq(unwrap(post(req())).status,'CONNECTED');
 now=deadline-1;data.delete('IMA1_KEY');reject(enrol());eq(data.has('IMA1_KEY'),false);
 data.set('IMA1_KEY',key);data.set('IMA1_REVOKED','YES');reject(enrol());reject(post(req()));
 eq(a.finishSetup().status,'REVOKED');eq(n,2);
-console.log('PASS: '+checks+' mock owner approval, enrolment, storage, signed activity, exact receipt, idempotency, simulated cancellation and refusal assertions.');
+// Terminal closure migration: use the same property store and device key as an installed preview.
+const terminal=ctx();let invalidations=0,deleteWorks=false,invalidateWorks=true;
+terminal.ScriptApp.deleteTrigger=()=>{if(deleteWorks)triggerCount--;};
+terminal.ScriptApp.invalidateAuth=()=>{invalidations++;if(!invalidateWorks)throw Error('simulated revoke failure');};
+vm.runInContext(common+'\n'+fs.readFileSync(dir+'Close.txt','utf8'),terminal);
+const stop=q=>terminal.doPost({postData:{contents:JSON.stringify(q)}});
+data.delete('IMA1_REVOKED');data.set('IMA1_APPROVED','YES');data.set('IMA1_KEY',key);
+let ledger=JSON.parse(data.get('IMA1_PREVIEW_LEDGER'));ledger.marker='PENDING_SIMULATION';data.set('IMA1_PREVIEW_LEDGER',JSON.stringify(ledger));
+const cancels=ledger.cancellations;
+reject(stop({}));reject(stop(req('status')));reject(stop(req('armPreview')));
+reject(stop(req('revokeRuntime')));eq(invalidations,0);
+reject(stop({...req('closeService'),signature:sign('wrong',key)}));
+reject(stop(req('closeService','{}',{timestamp:now-300001})));
+eq(data.has('IMA1_REVOKED'),false);
+const ownerHash=data.get('IMA1_OWNER');data.set('IMA1_OWNER','wrong');
+reject(stop(req('closeService')));eq(data.has('IMA1_REVOKED'),false);data.set('IMA1_OWNER',ownerHash);
+triggerCount=2;
+reject(stop(req('closeService'))); // Incomplete cleanup cannot receive a success receipt.
+eq(data.get('IMA1_REVOKED'),'YES');eq(data.get('IMA1_APPROVED'),'NO');eq(data.has('IMA1_CLOSED'),false);
+reject(post(req('status')));reject(enrol());eq(a.finishSetup().status,'REVOKED');
+deleteWorks=true;
+let closed=unwrap(stop(req('closeService')));eq(closed.status,'SERVICE_CLOSED');eq(closed.triggerCount,0);eq(closed.revoked,true);
+eq(closed.marker,'CANCELLED_SIMULATION');eq(JSON.parse(data.get('IMA1_PREVIEW_LEDGER')).cancellations,cancels+1);
+eq(closed.realDeliveryEnabled,false);eq(closed.realMonitoringEnabled,false);
+eq(unwrap(stop(req('closeService'))).status,'SERVICE_CLOSED');eq(JSON.parse(data.get('IMA1_PREVIEW_LEDGER')).cancellations,cancels+1);
+reject(stop(req('previewActivity',good)));reject(stop(req('armPreview')));
+triggerCount=1;reject(stop(req('revokeRuntime')));eq(invalidations,0);triggerCount=0;
+const revoked=unwrap(stop(req('revokeRuntime')));eq(revoked.status,'RUNTIME_REVOKED');eq(revoked.revoked,true);
+eq(invalidations,1);eq(data.has('IMA1_KEY'),false);reject(stop(req('revokeRuntime')));reject(post(req('status')));
+eq(data.get('IMA1_CLOSED'),'YES');eq(n,2); // No additional Drive resources; no fixture deleted.
+// Simulate loss/failure of Google's runtime revocation. No success is fabricated.
+data.set('IMA1_KEY',key);invalidateWorks=false;
+reject(stop(req('revokeRuntime')));eq(invalidations,2);eq(data.has('IMA1_KEY'),false);eq(data.get('IMA1_CLOSED'),'YES');
+console.log('PASS: '+checks+' mock owner approval, enrolment, storage, signed activity, exact receipt, idempotency, simulated cancellation, terminal shutdown, runtime revocation and refusal assertions.');
