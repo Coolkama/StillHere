@@ -52,7 +52,7 @@ public sealed class MainActivity:Activity
         var intro=Card(layout);
         Label(intro,"Your personal space",23,true);
         Label(intro,"Keep in touch on your terms. In My Absence will warn you before any eligible message can be delivered.",16);
-        Label(intro,"Development preview: no messages, real monitoring or delivery are enabled.",14,true);
+        Label(intro,"Development preview 0.1.1: no messages, real monitoring or delivery are enabled.",14,true);
         status=Label(intro,"",19,true);progress=Label(intro,"",15);
         Add(intro,"start","Connect my Google account",()=>Confirm("Connect your private space?","The app will create a private preview space in your Google account and verify the permissions needed in future. Google will ask you to review them. No emails or scheduled tasks will be created.",StartSetup));
         Add(intro,"continue","Continue Google setup",OpenSetup);
@@ -212,7 +212,7 @@ public sealed class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-1",state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-2",state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
             state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
