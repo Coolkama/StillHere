@@ -21,7 +21,7 @@ namespace InMyAbsence.AndroidApp;
 [Activity(Label="In My Absence",MainLauncher=true,Exported=true,LaunchMode=LaunchMode.SingleTop,
     ConfigurationChanges=ConfigChanges.Orientation|ConfigChanges.ScreenSize)]
 [IntentFilter(new[]{Intent.ActionView},Categories=new[]{Intent.CategoryDefault,Intent.CategoryBrowsable},DataScheme="inmyabsence-setup",DataHost="complete")]
-public sealed class MainActivity:Activity
+public sealed partial class MainActivity:Activity
 {
     const int ConsentRequest=431;
     const string Projects="https://www.googleapis.com/auth/script.projects";
@@ -30,6 +30,7 @@ public sealed class MainActivity:Activity
     TextView status=null!,progress=null!,activityStatus=null!,homeActivity=null!,homeConnection=null!,connectionDetails=null!,usageHelp=null!,simulationStatus=null!;
     LinearLayout setupPage=null!,welcomeCard=null!,checkInIntroCard=null!,connectCard=null!,homePage=null!,messagesPage=null!,activityPage=null!,settingsPage=null!,navigation=null!;
     ScrollView contentScroll=null!;
+    WorkspaceInsets? workspaceInsets;
     readonly Dictionary<string,Button> navigationButtons=[];
     string currentPage="home";
     int setupStep;
@@ -50,13 +51,26 @@ public sealed class MainActivity:Activity
         setupStep=state.Status=="READY"&&state.Title.Length==0&&state.Pending.Length==0?0:2;
         var shell=new LinearLayout(this){Orientation=Orientation.Vertical};
         shell.SetBackgroundColor(PageBackground);
-        shell.SetPadding(0,0,0,Dp(30));
+        // Android 15+ draws edge-to-edge. Keep the workspace above actual system/IME insets.
+        if(Build.VERSION.SdkInt>=BuildVersionCodes.R)
+        {
+            Window!.SetDecorFitsSystemWindows(false);
+            workspaceInsets=new WorkspaceInsets();
+            shell.SetOnApplyWindowInsetsListener(workspaceInsets);
+        }
+        Window!.SetSoftInputMode(SoftInput.AdjustResize);
         contentScroll=new ScrollView(this){FillViewport=true};
         var layout=new LinearLayout(this){Orientation=Orientation.Vertical};
-        layout.SetPadding(Dp(22),Dp(26),Dp(22),Dp(22));
+        layout.SetPadding(Dp(22),Dp(14),Dp(22),Dp(18));
         contentScroll.AddView(layout);
         shell.AddView(contentScroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,0,1f));
         SetContentView(shell);
+        if(Build.VERSION.SdkInt>=BuildVersionCodes.R)
+        {
+            int appearance=(int)(WindowInsetsControllerAppearance.LightStatusBars|WindowInsetsControllerAppearance.LightNavigationBars);
+            Window.InsetsController?.SetSystemBarsAppearance(appearance,appearance);
+            shell.RequestApplyInsets();
+        }
         var brand=new LinearLayout(this){Orientation=Orientation.Horizontal};brand.SetGravity(GravityFlags.CenterVertical);
         var icon=new ImageView(this);icon.SetImageResource(Resources!.GetIdentifier("ima_icon","drawable",PackageName));
         brand.AddView(icon,new LinearLayout.LayoutParams(Dp(52),Dp(52)));
@@ -67,7 +81,8 @@ public sealed class MainActivity:Activity
         layout.AddView(brand);
         var previewNotice=Label(layout,"Development preview · delivery is disabled",13);
         previewNotice.SetTextColor(Color.ParseColor("#607568"));previewNotice.SetPadding(0,Dp(13),0,0);
-        progress=Label(layout,"",14);progress.SetPadding(0,Dp(5),0,0);
+        progress=Label(layout,"",14);progress.SetPadding(0,Dp(5),0,0);progress.Visibility=ViewStates.Gone;
+        progress.TextChanged+=(_,_)=>progress.Visibility=string.IsNullOrWhiteSpace(progress.Text)?ViewStates.Gone:ViewStates.Visible;
 
         // A fresh user receives a short guided explanation before Google asks for consent.
         // Incomplete or ambiguous provisioning resumes at the connection screen, not at the beginning.
@@ -107,14 +122,11 @@ public sealed class MainActivity:Activity
         Add(checkIn,"homeActivity","Activity settings",()=>Navigate("activity"));
         var homeMessages=Card(homePage);
         Label(homeMessages,"Your messages",21,true);
-        Label(homeMessages,"No saved messages. Draft editing is not enabled in this preview.",15);
+        homeDraftSummary=Label(homeMessages,"",15);
         Add(homeMessages,"homeMessages","Messages",()=>Navigate("messages"));
 
         messagesPage=Page(layout);
-        var messages=Card(messagesPage);
-        Label(messages,"Your messages",25,true);
-        Label(messages,"A space for individual and shared group messages.",16);
-        Label(messages,"Message editing and storage will be available in a later preview. Nothing has been saved or sent.",15);
+        BuildDraftWorkspace();
 
         activityPage=Page(layout);
         var activityCard=Card(activityPage);
@@ -138,13 +150,13 @@ public sealed class MainActivity:Activity
         Add(connection,"verify","Verify connection",()=>Finish(false));
         var privacy=Card(settingsPage);
         Label(privacy,"Privacy",21,true);
-        Label(privacy,"Your private space belongs to your Google account. No real messages, monitoring or delivery are enabled in this development preview.",15);
+        Label(privacy,"Your private Google space belongs to your account. Test message drafts stay encrypted on this phone. Real monitoring and delivery remain disabled.",15);
         var diagnostic=Card(settingsPage);
         Label(diagnostic,"Preview & support",21,true);
         simulationStatus=Label(diagnostic,"",15);
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        Label(diagnostic,"Version 0.1.2-preview",13);
+        Label(diagnostic,"Version 0.1.3-preview",13);
 
         navigation=new LinearLayout(this){Orientation=Orientation.Horizontal};
         navigation.SetPadding(Dp(8),Dp(6),Dp(8),0);
@@ -182,6 +194,16 @@ public sealed class MainActivity:Activity
             Refresh();
             if(state.AwaitingSetup&&state.DeploymentsVerified&&state.Pending.Length==0)Finish(true);
             else if(state.Status=="SETUP_COMPLETE")ActivityAction(async()=>{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);});
+        }
+    }
+    sealed class WorkspaceInsets:Java.Lang.Object,View.IOnApplyWindowInsetsListener
+    {
+        public WindowInsets OnApplyWindowInsets(View view,WindowInsets insets)
+        {
+            // Called only on API 30+. Include the keyboard while editing; the bottom tab bar stays visible.
+            var safe=insets.GetInsets(WindowInsets.Type.SystemBars()|WindowInsets.Type.DisplayCutout()|WindowInsets.Type.Ime());
+            view.SetPadding(safe.Left,safe.Top,safe.Right,safe.Bottom);
+            return insets;
         }
     }
     int Dp(int x)=>(int)(x*Resources!.DisplayMetrics!.Density+0.5f);
@@ -348,7 +370,7 @@ public sealed class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-3",uiPage=currentPage,setupStep,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-4",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
             state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,

@@ -34,4 +34,31 @@ Check(!PreviewRules.CanSendUnlock(true,false,false,floor,now-500,now),"revocatio
 Check(!PreviewRules.CanSendUnlock(true,true,true,floor,now-500,now),"gap before pending send");
 Check(!PreviewRules.Fresh(now+1,now),"future timestamp");
 Check(!PreviewRules.Fresh(now-ActivityRules.MaxAgeMs-1,now),"expired timestamp");
-Console.WriteLine($"PASS {n} local classifier and preview eligibility assertions. No phone evidence yet.");
+
+// Local draft modelling is independent of the activity and release simulation models.
+bool Refuses(Action action)
+{
+    try{action();return false;}catch(ArgumentException){return true;}catch(InvalidOperationException){return true;}
+}
+var individual=DraftRules.Normalize(" A test ","Fictional message",[new("Alice","alice@example.com"),new("","")]);
+Check(individual.Subject=="A test"&&individual.Recipients.Count==1,"individual draft normalization");
+var group=DraftRules.Normalize("Group","Fictional",[new("Alice","alice@example.com"),new("Bob","bob@example.com")]);
+Check(group.Recipients.Count==2,"independent shared group draft");
+Check(Refuses(()=>DraftRules.Normalize("Duplicate","x",[new("A","alice@example.com"),new("B","ALICE@example.com")])),"case-insensitive recipient duplicate refused");
+Check(Refuses(()=>DraftRules.Normalize("Invalid","x",[new("A","not an email")])),"invalid address refused");
+Check(Refuses(()=>DraftRules.Normalize("Invalid","x",[new("A","Alice <alice@example.com>")])),"display-address injection refused");
+Check(Refuses(()=>DraftRules.Normalize("Invalid\r\nSubject","x",[])),"header lines refused");
+Check(Refuses(()=>DraftRules.Normalize("",new string('x',DraftRules.MaxBody+1),[])),"bounded body");
+Check(Refuses(()=>DraftRules.Normalize("","  ",[])),"blank draft refused");
+Check(DraftRules.Normalize("Unfinished","",[]).Recipients.Count==0,"unfinished draft permitted");
+var records=DraftRules.Save([],Guid.Empty,0,individual,now);
+var first=records.Single();
+records=DraftRules.Save(records,Guid.Empty,0,group,now+1);
+var second=records.Single(x=>x.Id!=first.Id);
+Check(first.Revision==1&&second.Revision==1&&first.Id!=second.Id,"independent durable draft identities");
+var edited=DraftRules.Save(records,first.Id,1,DraftRules.Normalize("Changed","Edited",[]),now+2);
+Check(edited.Single(x=>x.Id==first.Id).Revision==2&&edited.Single(x=>x.Id==second.Id)==second,"revision update does not change other draft");
+Check(Refuses(()=>DraftRules.Save(edited,first.Id,1,individual,now+3)),"stale update refused");
+Check(Refuses(()=>DraftRules.Delete(edited,first.Id,1)),"stale delete refused");
+Check(DraftRules.Delete(edited,first.Id,2).Single()==second,"delete removes only selected record");
+Console.WriteLine($"PASS {n} local classifier, preview eligibility and draft assertions. No phone evidence yet.");

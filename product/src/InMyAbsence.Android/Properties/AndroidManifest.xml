@@ -5,5 +5,5 @@
   <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
   <uses-permission android:name="android.permission.READ_CONTACTS" tools:node="remove" />
   <application android:allowBackup="false" android:usesCleartextTraffic="false"
-      android:label="In My Absence" android:icon="@drawable/ima_icon" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+      android:label="In My Absence" android:icon="@drawable/ima_icon" android:theme="@style/ImaTheme" />
 </manifest>
