@@ -27,17 +27,24 @@ public sealed partial class MainActivity:Activity
     const string Projects="https://www.googleapis.com/auth/script.projects";
     const string Deployments="https://www.googleapis.com/auth/script.deployments";
     readonly Dictionary<string,Button> buttons=[];
-    TextView status=null!,progress=null!,activityStatus=null!,homeActivity=null!,homeConnection=null!,connectionDetails=null!,usageHelp=null!,simulationStatus=null!;
+    TextView status=null!,progress=null!,activityStatus=null!,homeActivity=null!,homeConnection=null!,connectionDetails=null!,usageHelp=null!,simulationStatus=null!,homeHeadline=null!,homeLast=null!,activityHeadline=null!,activityLast=null!,activityConnection=null!,activityHeroCopy=null!,recentActivity=null!;
+    ImageView homeHeroArt=null!,activityHeroArt=null!;
     LinearLayout setupPage=null!,welcomeCard=null!,checkInIntroCard=null!,connectCard=null!,homePage=null!,messagesPage=null!,activityPage=null!,settingsPage=null!,navigation=null!;
     ScrollView contentScroll=null!;
     WorkspaceInsets? workspaceInsets;
     readonly Dictionary<string,Button> navigationButtons=[];
     string currentPage="home";
     int setupStep;
-    static readonly Color Green=Color.ParseColor("#315E4F");
-    static readonly Color Ink=Color.ParseColor("#214638");
-    static readonly Color Sage=Color.ParseColor("#E8EFE9");
-    static readonly Color PageBackground=Color.ParseColor("#F1F5F0");
+    static readonly Color Green=Color.ParseColor("#2F795F");
+    static readonly Color Ink=Color.ParseColor("#183A33");
+    static readonly Color Sage=Color.ParseColor("#EDF3EE");
+    static readonly Color PageBackground=Color.ParseColor("#F4F6F3");
+    static readonly Color Muted=Color.ParseColor("#62776E");
+    static readonly Color Line=Color.ParseColor("#E0E7E1");
+    static readonly Color Deep=Color.ParseColor("#173E35");
+    static readonly Color Mint=Color.ParseColor("#D7EBDC");
+    static readonly Color Amber=Color.ParseColor("#835321");
+    static readonly Color Warm=Color.ParseColor("#FCF2E1");
     BackendState state=null!;
     bool busy;
     TaskCompletionSource<AuthorizationResult>? consent;
@@ -61,7 +68,7 @@ public sealed partial class MainActivity:Activity
         Window!.SetSoftInputMode(SoftInput.AdjustResize);
         contentScroll=new ScrollView(this){FillViewport=true};
         var layout=new LinearLayout(this){Orientation=Orientation.Vertical};
-        layout.SetPadding(Dp(22),Dp(14),Dp(22),Dp(18));
+        layout.SetPadding(Dp(16),Dp(12),Dp(16),Dp(20));
         contentScroll.AddView(layout);
         shell.AddView(contentScroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,0,1f));
         SetContentView(shell);
@@ -71,16 +78,21 @@ public sealed partial class MainActivity:Activity
             Window.InsetsController?.SetSystemBarsAppearance(appearance,appearance);
             shell.RequestApplyInsets();
         }
+        // Compact, fixed brand bar and preview indicator from the approved v7 design.
+        var header=new LinearLayout(this){Orientation=Orientation.Vertical};
+        header.SetBackgroundColor(PageBackground);
+        header.SetPadding(Dp(16),Dp(10),Dp(16),Dp(8));
         var brand=new LinearLayout(this){Orientation=Orientation.Horizontal};brand.SetGravity(GravityFlags.CenterVertical);
         var icon=new ImageView(this);icon.SetImageResource(Resources!.GetIdentifier("ima_icon","drawable",PackageName));
-        brand.AddView(icon,new LinearLayout.LayoutParams(Dp(52),Dp(52)));
-        var brandText=new LinearLayout(this){Orientation=Orientation.Vertical};brandText.SetPadding(Dp(12),0,0,0);
-        var wordmark=Label(brandText,"In My Absence",25,true);wordmark.SetPadding(0,0,0,0);
-        var tagline=Label(brandText,"Your choices, your peace of mind.",13);tagline.SetPadding(0,Dp(4),0,0);
-        brand.AddView(brandText);
-        layout.AddView(brand);
-        var previewNotice=Label(layout,"Development preview · delivery is disabled",13);
-        previewNotice.SetTextColor(Color.ParseColor("#607568"));previewNotice.SetPadding(0,Dp(13),0,0);
+        brand.AddView(icon,new LinearLayout.LayoutParams(Dp(36),Dp(36)));
+        var brandText=new LinearLayout(this){Orientation=Orientation.Vertical};brandText.SetPadding(Dp(9),0,Dp(6),0);
+        var wordmark=Label(brandText,"In My Absence",19,true);wordmark.SetPadding(0,0,0,0);
+        var tagline=Label(brandText,"Your choices, your peace of mind.",11);tagline.SetTextColor(Muted);tagline.SetPadding(0,0,0,0);
+        brand.AddView(brandText,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WrapContent,1f));
+        var previewTag=Badge("Preview",Warm,Amber);
+        brand.AddView(previewTag);
+        header.AddView(brand);
+        shell.AddView(header,0);
         progress=Label(layout,"",14);progress.SetPadding(0,Dp(5),0,0);progress.Visibility=ViewStates.Gone;
         progress.TextChanged+=(_,_)=>progress.Visibility=string.IsNullOrWhiteSpace(progress.Text)?ViewStates.Gone:ViewStates.Visible;
 
@@ -88,12 +100,14 @@ public sealed partial class MainActivity:Activity
         // Incomplete or ambiguous provisioning resumes at the connection screen, not at the beginning.
         setupPage=Page(layout);
         welcomeCard=Card(setupPage);
-        Label(welcomeCard,"Welcome",27,true);
+        WizardStep(welcomeCard,1);
+        Label(welcomeCard,"At your own pace.",28,true);
         Label(welcomeCard,"A private place for the things you would like to say, in your own time and on your own terms.",17);
         Label(welcomeCard,"In My Absence will warn you before any eligible message can be delivered. In this preview, nothing can be delivered.",15);
         Add(welcomeCard,"welcomeNext","Get started",()=>SetupStep(1));
 
         checkInIntroCard=Card(setupPage);
+        WizardStep(checkInIntroCard,2);
         Label(checkInIntroCard,"Your check-ins",25,true);
         Label(checkInIntroCard,"A tap on I'm here lets you confirm your activity. You can also choose to let your phone register qualifying activity automatically.",16);
         Label(checkInIntroCard,"Automatic activity is optional. You can change your choice at any time. Phone activity cannot tell us who is using the phone.",15);
@@ -101,6 +115,7 @@ public sealed partial class MainActivity:Activity
         Add(checkInIntroCard,"checkInBack","Back",()=>SetupStep(0));
 
         connectCard=Card(setupPage);
+        WizardStep(connectCard,3);
         Label(connectCard,"Your private space",25,true);
         Label(connectCard,"Your Google account will host your own secure space. The app handles the technical setup; you review the permissions Google requests.",16);
         status=Label(connectCard,"",17,true);
@@ -111,31 +126,36 @@ public sealed partial class MainActivity:Activity
         Add(connectCard,"setupCopy","Copy redacted diagnostics",Copy);
 
         homePage=Page(layout);
-        var overview=Card(homePage);
-        Label(overview,"Your space",25,true);
-        homeConnection=Label(overview,"",15);
-        var checkIn=Card(homePage);
-        checkIn.Background=Rounded(Color.ParseColor("#E1EBE2"),Color.ParseColor("#CFDED2"),17);
-        Label(checkIn,"Your check-in",23,true);
-        homeActivity=Label(checkIn,"",16);
-        Add(checkIn,"manual","I'm here",()=>ActivityAction(()=>ActivitySync.Manual(this)));
-        Add(checkIn,"homeActivity","Activity settings",()=>Navigate("activity"));
-        var homeMessages=Card(homePage);
-        Label(homeMessages,"Your messages",21,true);
-        homeDraftSummary=Label(homeMessages,"",15);
-        Add(homeMessages,"homeMessages","Messages",()=>Navigate("messages"));
+        Heading(homePage,"Your space","Good to see you.","Decide what to share, who receives it and when.");
+        BuildHero(homePage,"manual",out homeConnection,out homeHeadline,out homeActivity,out homeLast,out homeHeroArt);
+        var schedule=Card(homePage);
+        Label(schedule,"Your release schedule",18,true);
+        MutedLabel(schedule,"No release schedule is active. Delivery is disabled in this preview.",13);
+        var stats=new LinearLayout(this){Orientation=Orientation.Horizontal};
+        var counts=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent);counts.TopMargin=Dp(12);
+        homePage.AddView(stats,counts);
+        homeDraftSummary=Stat(stats,"Messages","ima_nav_mail");
+        homeRecipientSummary=Stat(stats,"Recipients","ima_stat_people");
+        var messageHeading=Label(homePage,"Your messages",20,true);messageHeading.SetPadding(0,Dp(20),0,Dp(4));
+        homeDraftList=Card(homePage);homeDraftList.SetPadding(Dp(13),Dp(10),Dp(13),Dp(10));
+        Add(homePage,"homeMessages","View all messages",()=>Navigate("messages"));
+        var recent=Card(homePage);
+        Label(recent,"Recent activity",18,true);
+        recentActivity=MutedLabel(recent,"",13);
+        Add(recent,"homeActivity","View check-ins",()=>Navigate("activity"));
 
         messagesPage=Page(layout);
         BuildDraftWorkspace();
 
         activityPage=Page(layout);
+        Heading(activityPage,"Your workspace","Check-ins","Manage your activity and manual confirmations.");
+        BuildHero(activityPage,"manualActivity",out activityConnection,out activityHeadline,out activityHeroCopy,out activityLast,out activityHeroArt);
         var activityCard=Card(activityPage);
-        Label(activityCard,"Your check-ins",25,true);
-        activityStatus=Label(activityCard,"",15);
-        Add(activityCard,"manualActivity","I'm here",()=>ActivityAction(()=>ActivitySync.Manual(this)));
+        Label(activityCard,"Activity",18,true);
+        activityStatus=MutedLabel(activityCard,"",13);
         Add(activityCard,"refresh","Refresh activity status",()=>ActivityAction(async()=>{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);}));
         var automatic=Card(activityPage);
-        Label(automatic,"Automatic activity",21,true);
+        Label(automatic,"Automatic activity",18,true);
         Label(automatic,"Only qualifying lock-screen dismissal times are sent to your private preview space. They do not identify who used the phone.",15);
         Add(automatic,"usage","Open Usage Access settings",()=>StartActivity(new Intent(global::Android.Provider.Settings.ActionUsageAccessSettings)));
         usageHelp=Label(automatic,"In Android's Usage Access settings, select In My Absence and allow access. You can use manual check-ins without it.",14);
@@ -144,32 +164,37 @@ public sealed partial class MainActivity:Activity
         Add(automatic,"discard","Discard pending preview activity",()=>Confirm("Discard the pending preview?","If a response was lost, this activity may already have been recorded on the preview backend. This stops retrying it locally; it cannot retract a receipt.",()=>ActivityAction(()=>ActivitySync.Discard(this))));
 
         settingsPage=Page(layout);
+        Heading(settingsPage,"Your workspace","Settings","Your preferences and personal service.");
         var connection=Card(settingsPage);
-        Label(connection,"Your private space",23,true);
+        Label(connection,"Personal service",18,true);
         connectionDetails=Label(connection,"",15);
         Add(connection,"verify","Verify connection",()=>Finish(false));
         var privacy=Card(settingsPage);
-        Label(privacy,"Privacy",21,true);
+        Label(privacy,"Privacy & control",18,true);
         Label(privacy,"Your private Google space belongs to your account. Test message drafts stay encrypted on this phone. Real monitoring and delivery remain disabled.",15);
         var diagnostic=Card(settingsPage);
-        Label(diagnostic,"Preview & support",21,true);
+        Label(diagnostic,"Preview & support",18,true);
         simulationStatus=Label(diagnostic,"",15);
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        Label(diagnostic,"Version 0.1.3-preview",13);
+        MutedLabel(diagnostic,"Version 0.1.4-preview",12);
 
         navigation=new LinearLayout(this){Orientation=Orientation.Horizontal};
-        navigation.SetPadding(Dp(8),Dp(6),Dp(8),0);
+        navigation.SetPadding(Dp(8),Dp(5),Dp(8),Dp(4));
         navigation.SetBackgroundColor(Color.White);
-        foreach(var item in new[]{("home","Home"),("messages","Messages"),("activity","Activity"),("settings","Settings")})
+        foreach(var item in new[]{("home","Overview","ima_nav_home"),("messages","Messages","ima_nav_mail"),("activity","Check-ins","ima_nav_activity"),("settings","Settings","ima_nav_settings")})
         {
             var key=item.Item1;
-            var b=new Button(this){Text=item.Item2,TextSize=12};b.SetAllCaps(false);
-            b.SetMinHeight(Dp(48));b.SetPadding(Dp(2),Dp(6),Dp(2),Dp(6));
+            var b=new Button(this){Text=item.Item2,TextSize=11};b.SetAllCaps(false);Flat(b);
+            b.SetMinHeight(Dp(54));b.SetMinWidth(0);b.SetPadding(Dp(2),Dp(5),Dp(2),Dp(4));
+            b.SetCompoundDrawablesWithIntrinsicBounds(0,Resources!.GetIdentifier(item.Item3,"drawable",PackageName),0,0);
+            b.CompoundDrawablePadding=Dp(3);
             var width=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WrapContent,1f);width.LeftMargin=Dp(2);width.RightMargin=Dp(2);
             navigation.AddView(b,width);navigationButtons[key]=b;
             b.Click+=(_,_)=>Navigate(key);
         }
+        var divider=new View(this);divider.SetBackgroundColor(Line);
+        shell.AddView(divider,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,Dp(1)));
         shell.AddView(navigation,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent));
         NoteReturn(Intent);Refresh();
     }
@@ -246,16 +271,70 @@ public sealed partial class MainActivity:Activity
         {
             bool selected=entry.Key==currentPage;
             entry.Value.Enabled=!busy;
-            entry.Value.SetTextColor(selected?Color.White:Ink);
-            entry.Value.Background=Rounded(selected?Green:Color.White,selected?Green:Color.White,10);
+            entry.Value.Selected=selected;
+            entry.Value.SetTextColor(selected?Ink:Muted);
+            entry.Value.Background=Rounded(selected?Mint:Color.White,selected?Mint:Color.White,10);
         }
     }
     LinearLayout Card(LinearLayout parent)
     {
         var c=new LinearLayout(this){Orientation=Orientation.Vertical};
-        c.SetPadding(Dp(18),Dp(19),Dp(18),Dp(15));
-        var bg=new GradientDrawable();bg.SetColor(Color.White);bg.SetCornerRadius(Dp(17));bg.SetStroke(Dp(1),Color.ParseColor("#D4E0D7"));c.Background=bg;
-        var lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent);lp.TopMargin=Dp(16);parent.AddView(c,lp);return c;
+        c.SetPadding(Dp(15),Dp(15),Dp(15),Dp(12));
+        c.Background=Rounded(Color.White,Line,16);
+        var lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent);lp.TopMargin=Dp(12);parent.AddView(c,lp);return c;
+    }
+    // Presentation-only helpers. Use the existing activity and connection actions.
+    void Flat(Button b){b.StateListAnimator=null;b.Elevation=0;}
+    TextView Badge(string value,Color fill,Color ink)
+    {
+        var t=new TextView(this){Text=value,TextSize=11};t.SetTextColor(ink);
+        t.SetTypeface(null,TypefaceStyle.Bold);t.SetPadding(Dp(9),Dp(5),Dp(9),Dp(5));
+        t.Background=Rounded(fill,fill,20);return t;
+    }
+    TextView MutedLabel(LinearLayout parent,string value,int size=13)
+    {
+        var t=Label(parent,value,size);t.SetTextColor(Muted);return t;
+    }
+    void Heading(LinearLayout parent,string eyebrow,string title,string description)
+    {
+        var k=Label(parent,eyebrow,11,true);k.SetTextColor(Muted);k.SetPadding(0,0,0,Dp(3));
+        var h=Label(parent,title,29,true);h.SetPadding(0,0,0,Dp(4));
+        MutedLabel(parent,description,13);
+    }
+    void WizardStep(LinearLayout parent,int step)
+    {
+        MutedLabel(parent,"Step "+step+" of 3  ·  Private space setup",12);
+        var track=new LinearLayout(this){Orientation=Orientation.Horizontal};
+        for(int i=1;i<=3;i++){
+            var part=new View(this);part.Background=Rounded(i<=step?Green:Line,i<=step?Green:Line,3);
+            var p=new LinearLayout.LayoutParams(0,Dp(4),1f);p.RightMargin=Dp(4);track.AddView(part,p);
+        }
+        var lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent);lp.BottomMargin=Dp(16);parent.AddView(track,lp);
+    }
+    void BuildHero(LinearLayout parent,string actionKey,out TextView connection,out TextView headline,out TextView copy,out TextView last,out ImageView art)
+    {
+        var hero=Card(parent);hero.Background=Rounded(Deep,Deep,20);
+        hero.SetPadding(Dp(17),Dp(17),Dp(17),Dp(13));
+        var top=new LinearLayout(this){Orientation=Orientation.Horizontal};top.SetGravity(GravityFlags.CenterVertical);hero.AddView(top);
+        var words=new LinearLayout(this){Orientation=Orientation.Vertical};
+        top.AddView(words,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WrapContent,1f));
+        connection=Label(words,"",12,true);connection.SetTextColor(Mint);
+        headline=Label(words,"",25,true);headline.SetTextColor(Color.White);
+        art=new ImageView(this);art.SetImageResource(Resources!.GetIdentifier("ima_hero_check","drawable",PackageName));
+        var a=new LinearLayout.LayoutParams(Dp(68),Dp(68));a.LeftMargin=Dp(6);top.AddView(art,a);
+        copy=Label(hero,"",13);copy.SetTextColor(Mint);
+        Add(hero,actionKey,"✓   I'm here",()=>ActivityAction(()=>ActivitySync.Manual(this)));
+        buttons[actionKey].SetTextColor(Deep);buttons[actionKey].Background=Rounded(Mint,Mint,10);
+        last=Label(hero,"",12);last.SetTextColor(Mint);last.SetPadding(0,Dp(1),0,0);
+    }
+    TextView Stat(LinearLayout row,string label,string iconName)
+    {
+        var tile=new LinearLayout(this){Orientation=Orientation.Vertical};tile.SetPadding(Dp(12),Dp(11),Dp(12),Dp(9));tile.Background=Rounded(Color.White,Line,14);
+        var p=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WrapContent,1f);p.RightMargin=Dp(row.ChildCount==0?8:0);row.AddView(tile,p);
+        var pic=new ImageView(this);pic.SetImageResource(Resources!.GetIdentifier(iconName,"drawable",PackageName));pic.Background=Rounded(Sage,Sage,8);
+        pic.SetPadding(Dp(7),Dp(7),Dp(7),Dp(7));tile.AddView(pic,new LinearLayout.LayoutParams(Dp(34),Dp(34)));
+        var count=Label(tile,"—",25,true);count.SetPadding(0,Dp(6),0,0);MutedLabel(tile,label,12);
+        tile.Click+=(_,_)=>Navigate("messages");return count;
     }
     async void ActivityAction(Func<Task> operation)
     {
@@ -267,16 +346,16 @@ public sealed partial class MainActivity:Activity
     }
     TextView Label(LinearLayout parent,string value,int size,bool bold=false)
     {
-        var t=new TextView(this){Text=value,TextSize=size};t.SetTextColor(Color.ParseColor("#214638"));
-        if(bold)t.SetTypeface(null,TypefaceStyle.Bold);t.SetPadding(0,0,0,Dp(13));parent.AddView(t);return t;
+        var t=new TextView(this){Text=value,TextSize=size};t.SetTextColor(Ink);
+        if(bold)t.SetTypeface(null,TypefaceStyle.Bold);t.SetPadding(0,0,0,Dp(8));parent.AddView(t);return t;
     }
     void Add(LinearLayout parent,string key,string title,Action action)
     {
-        var b=new Button(this){Text=title,TextSize=16};b.SetAllCaps(false);
+        var b=new Button(this){Text=title,TextSize=14};b.SetAllCaps(false);Flat(b);
         bool primary=key is "start" or "continue" or "manual" or "manualActivity" or "observe" or "welcomeNext" or "checkInNext";
-        b.SetTextColor(primary?Color.White:Color.ParseColor("#214638"));
-        var bg=new GradientDrawable();bg.SetColor(Color.ParseColor(primary?"#315E4F":"#E8EFE9"));bg.SetCornerRadius(Dp(11));b.Background=bg;
-        b.SetMinHeight(Dp(52));b.SetPadding(Dp(10),Dp(10),Dp(10),Dp(10));
+        b.SetTextColor(primary?Color.White:Ink);
+        b.Background=Rounded(primary?Green:Sage,primary?Green:Line,10);
+        b.SetMinHeight(Dp(46));b.SetPadding(Dp(10),Dp(9),Dp(10),Dp(9));
         var p=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent);p.BottomMargin=Dp(9);parent.AddView(b,p);
         b.Click+=(_,_)=>action();buttons[key]=b;
     }
@@ -295,7 +374,9 @@ public sealed partial class MainActivity:Activity
         status.Text=d.Connected?"Your private space is connected.":state.AwaitingSetup?"Finish Google's permissions to connect.":state.Status=="READY"?"Ready when you are.":state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?"Google requires a one-time setting. Open the settings below, enable Google Apps Script API, then return.":"Connection setup needs attention: "+state.Status;
         if(state.Pending.Length>0)status.Text+="\nRecovery required: "+state.Pending;
         if(state.AwaitingSetup&&d.Status!="NOT_CONNECTED")status.Text+="\nConnection: "+d.Status;
-        homeConnection.Text=d.Connected?"Private space connected (last verified).":"Connection needs attention. Open Settings to verify.";
+        homeConnection.Text=activityConnection.Text=d.Connected?"●  Private space verified":"●  Connection needs attention";
+        homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Gone;
+        homeHeadline.Text=activityHeadline.Text=d.Connected?"Your private space is ready.":"Check your connection.";
         connectionDetails.Text=d.Connected?"Your private space was successfully verified.":"Connection needs attention. Verify again before continuing.";
         foreach(var b in buttons.Values)b.Enabled=!busy;
         buttons["start"].Visibility=state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
@@ -310,7 +391,12 @@ public sealed partial class MainActivity:Activity
             var o=ActivityEngine.Read(this);var p=ActivitySync.Read(this);bool access=ActivityEngine.HasAccess(this);
             string sync=p.PendingId.Length>0?(p.Halted?"Pending activity needs attention":"Activity waiting to synchronise"):"No activity waiting to synchronise";
             string automatic=o.Running?(access?(o.Gap?"Automatic activity: coverage needs attention":"Automatic activity on"):"Automatic activity: permission missing"):"Automatic activity off";
-            homeActivity.Text="Last acknowledged: "+ActivityEngine.Time(p.LastObserved)+"\n"+sync+"\n"+automatic;
+            homeActivity.Text=activityHeroCopy.Text=p.PendingId.Length>0?sync:
+                d.Connected?"Your check-ins are recorded in your private preview space. No messages can be delivered.":"Verify your private space in Settings.";
+            if(d.Connected&&p.LastObserved>0&&p.PendingId.Length==0){homeHeadline.Text=activityHeadline.Text="Check-in recorded.";homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Visible;}
+            if(p.PendingId.Length>0)homeHeadline.Text=activityHeadline.Text=p.Halted?"Check-in needs attention.":"Check-in waiting to sync.";
+            homeLast.Text=activityLast.Text="Last acknowledged  ·  "+ActivityEngine.Time(p.LastObserved);
+            recentActivity.Text=automatic+"\n"+sync+"\nLast acknowledged: "+ActivityEngine.Time(p.LastObserved);
             activityStatus.Text=automatic+"\nLatest unlock candidate: "+ActivityEngine.Time(o.LastCandidate)+
                 "\nLast server-acknowledged activity: "+ActivityEngine.Time(p.LastObserved)+"\n"+sync+
                 (o.Gap?"\nActivity history has a gap. No activity is inferred.":"");
@@ -324,7 +410,8 @@ public sealed partial class MainActivity:Activity
             buttons["arm"].Enabled=!busy&&d.Connected&&p.PendingId.Length==0;
             buttons["observe"].Enabled=!busy&&d.Connected;
             buttons["discard"].Visibility=p.PendingId.Length>0?ViewStates.Visible:ViewStates.Gone;
-        }catch{homeActivity.Text=activityStatus.Text="Local activity status needs attention.";simulationStatus.Text="Simulation status unavailable.";foreach(var k in new[]{"manual","manualActivity","observe","stop","arm","refresh","discard"})buttons[k].Enabled=false;}
+        }catch{homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Gone;homeActivity.Text=activityHeroCopy.Text=activityStatus.Text=recentActivity.Text="Local activity status needs attention.";homeHeadline.Text=activityHeadline.Text="Check-in status unavailable.";homeLast.Text=activityLast.Text="";simulationStatus.Text="Simulation status unavailable.";foreach(var k in new[]{"manual","manualActivity","observe","stop","arm","refresh","discard"})buttons[k].Enabled=false;}
+        foreach(var b in buttons.Values)b.Alpha=b.Enabled?1f:0.56f;
     }
     void OpenSetup()
     {
@@ -370,7 +457,7 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-4",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-5",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
             state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
