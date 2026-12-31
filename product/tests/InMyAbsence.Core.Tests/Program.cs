@@ -137,5 +137,20 @@ Check(Refuses(()=>SetupPresentationRules.AssetName(99)),"unrecognized template r
 Check(SetupPresentationRules.LooksLikeSetupPage("Setting up your private space…"),"legacy rendered setup page not proof of anonymous denial");
 Check(SetupPresentationRules.LooksLikeSetupPage("In My Absence is being set up privately on your Google account."),"new rendered setup page not proof of anonymous denial");
 Check(!SetupPresentationRules.LooksLikeSetupPage("You need access"),"actual access denial does not look like owner setup");
+// Cloud workspace AES-GCM, independent keyed plaintext identity, tamper refusal.
+var workspaceKey=System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+var workspacePlain=System.Text.Encoding.UTF8.GetBytes("fictional encrypted workspace and attachment bytes");
+var wsPacked=WorkspaceCrypto.Encrypt(workspaceKey,workspacePlain);
+Check(wsPacked.Length==workspacePlain.Length+28,"workspace encrypted envelope length");
+Check(WorkspaceCrypto.Decrypt(workspaceKey,wsPacked).SequenceEqual(workspacePlain),"workspace AES-GCM round trip");
+Check(!WorkspaceCrypto.Encrypt(workspaceKey,workspacePlain).SequenceEqual(wsPacked),"fresh workspace nonce");
+Check(WorkspaceCrypto.Tag(workspaceKey,workspacePlain)==WorkspaceCrypto.Tag(workspaceKey,workspacePlain),"stable keyed content identity");
+Check(WorkspaceCrypto.Tag(workspaceKey,workspacePlain)!=WorkspaceCrypto.Tag(workspaceKey,[1,2,3]),"changed workspace changes identity");
+Check(WorkspaceCrypto.Digest(wsPacked).Length==64,"workspace binary SHA-256 checksum");
+bool tamperRejected=false;
+wsPacked[^1]^=1;
+try{WorkspaceCrypto.Decrypt(workspaceKey,wsPacked);}catch(System.Security.Cryptography.CryptographicException){tamperRejected=true;}
+Check(tamperRejected,"workspace ciphertext tampering fails authentication");
 Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and recovery assertions. No phone evidence yet.");
+
 

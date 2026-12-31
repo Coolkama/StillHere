@@ -55,6 +55,15 @@ public static class LocalDraftStore
             return ReadCore(c).Drafts;
         }
     }
+    public static byte[] ExportWorkspace(Context c)
+    {
+        lock(Gate)
+        {
+            var envelope=ReadCore(c);
+            envelope.Preferences??=ReleasePreferences.Default;
+            return JsonSerializer.SerializeToUtf8Bytes(envelope);
+        }
+    }
     static Envelope ReadCore(Context c)
     {
         using var ks=Store();
@@ -137,4 +146,5 @@ public static class LocalDraftStore
         }
     }
 }
+
 

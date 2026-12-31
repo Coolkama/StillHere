@@ -34,7 +34,7 @@ public sealed partial class MainActivity
     {
         if(busy||state.CloseRequested||state.Status!="SETUP_COMPLETE"||!state.DeploymentsVerified||!KeyVault.IsDeviceKey(this))return;
         Confirm("Close your service permanently?",
-            "This stops automatic activity and check-ins, cancels the simulated release, closes this service's two Google deployments and removes their Google authorisations. Google may ask you to confirm your account. This cannot be undone. Your local drafts and the synthetic Drive test folder are retained until you explicitly delete them. Do not uninstall until closure is confirmed.",
+            "This stops automatic activity and check-ins, cancels the simulated release, closes this service's two Google deployments and removes their Google authorisations. Google may ask you to confirm your account. This cannot be undone. Your local drafts and Google test folder are retained. Any encrypted Google workspace copy will remain in the folder; closing removes this service’s key, so it cannot be recovered by this app. Do not uninstall until closure is confirmed.",
             ()=>CloseService());
     }
     void RefreshClose()
@@ -50,7 +50,7 @@ public sealed partial class MainActivity
             (state.ClosePermissionsOwnerConfirmed?"\n✓  Google access checked by you":"")+
             (state.CloseCompleted?"\n✓  Local device credentials removed":"");
         closeNote.Text=state.CloseCompleted?
-            "No real messages were ever enabled in this preview. Your local drafts can be removed here or by uninstalling. The inactive script project and synthetic Drive folder remain in your Google account."
+            "No real messages were ever enabled in this preview. Your local drafts can be removed here or by uninstalling. The inactive script project and Google test folder (including any encrypted workspace copy) remain in your Google account."
             :PermissionCheckRequired?
             "The service is closed and its deployments are retired, but Google did not confirm every revocation. Check your Google connections, remove only this app and its current preview script entry, then confirm below. Other projects are not changed."
             :state.CloseVersionPending?"We could not confirm the server update. Please keep this installation and copy the diagnostics for support."
@@ -73,6 +73,7 @@ public sealed partial class MainActivity
             state.CloseRequested=true;Save();Refresh();contentScroll.ScrollTo(0,0);
             progress.Text="Stopping local check-ins…";
             await ActivitySync.FreezeForClose(this);
+            await WorkspaceSync.FreezeForClose(this);
             if(!ArchiveConfirmed)
             {
                 progress.Text="Confirming access to your own Google project…";
@@ -138,7 +139,7 @@ public sealed partial class MainActivity
         if(!state.CloseServerConfirmed||!ArchiveConfirmed||!PermissionConfirmed)
             throw new ProbeFailure("CLOSE_NOT_CONFIRMED");
         // These operations are idempotent. Keep the terminal fence and recovery checkpoint.
-        KeyVault.Remove(this);Device.ClearConnection(this);ActivityEngine.Reset(this);ActivitySync.ClearClosedHistory(this);
+        KeyVault.Remove(this);Device.ClearConnection(this);ActivityEngine.Reset(this);ActivitySync.ClearClosedHistory(this);WorkspaceSync.ClearClosed(this);
         state.DeploymentsVerified=false;state.Status="SERVICE_CLOSED";state.CloseCompleted=true;
         try{Save();}catch{state.CloseCompleted=false;throw;}
         progress.Text="Closure complete. You can now uninstall safely.";
@@ -164,3 +165,4 @@ public sealed partial class MainActivity
         });
     }
 }
+

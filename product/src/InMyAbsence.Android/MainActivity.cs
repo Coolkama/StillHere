@@ -175,16 +175,17 @@ public sealed partial class MainActivity:Activity
         settingsPage=Page(layout);
         Heading(settingsPage,"","Settings","Your preferences.");
         BuildReleasePreferences(settingsPage);
+        BuildWorkspaceSettings(settingsPage);
         var privacy=Card(settingsPage);
         Label(privacy,"Privacy & control",18,true);
-        Label(privacy,"In My Absence is set up on your own Google account. Test messages, attachments and release settings stay encrypted on this phone. Real monitoring and delivery remain disabled.",15);
+        Label(privacy,"In My Absence is set up on your own Google account. Test messages, attachments and release settings are encrypted on this phone and, if you connect message storage, on your Google account. Real monitoring and delivery remain disabled.",15);
         var diagnostic=Card(settingsPage);
         Label(diagnostic,"Preview & support",18,true);
         simulationStatus=Label(diagnostic,"",15);
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"verify","Check account access",()=>Finish(false));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        MutedLabel(diagnostic,"Version 0.2.0-preview",12);
+        MutedLabel(diagnostic,"Version 0.3.0-preview",12);
 
         var closeCard=Card(settingsPage);
         Label(closeCard,"Close your service",18,true);
@@ -235,6 +236,11 @@ public sealed partial class MainActivity:Activity
                 if(!autoCloseResumed&&!state.CloseCompleted&&!PermissionCheckRequired&&!state.CloseVersionPending)CloseService();
                 return;
             }
+            try{
+                if(state.WorkspaceUpgradeRequested&&state.Status=="SETUP_COMPLETE"&&!resumedWorkspaceUpgrade&&
+                   (state.PublicRevision==0||!WorkspaceSync.Read(this).Enabled)){RunWorkspaceSync(true);return;}
+            }catch{/* Keep the local workspace available if its sync state is unreadable. */}
+            if(state.PublicRevision==1)try{WorkspaceSync.Schedule(this);}catch{}
             if(state.CanRetryRejectedCreate()&&!autoSetupResumed){StartSetup();return;}
             if(state.AwaitingSetup&&state.DeploymentsVerified&&state.Pending.Length==0)Finish(true);
             else if(state.Status=="SETUP_COMPLETE")ActivityAction(async()=>{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);});
@@ -438,6 +444,7 @@ public sealed partial class MainActivity:Activity
             buttons["observe"].Enabled=!busy&&d.Connected;
             buttons["discard"].Visibility=p.PendingId.Length>0?ViewStates.Visible:ViewStates.Gone;
         }catch{homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Gone;homeActivity.Text=activityHeroCopy.Text=activityStatus.Text=recentActivity.Text="Local activity status needs attention.";homeHeadline.Text=activityHeadline.Text="Check-in status unavailable.";homeLast.Text=activityLast.Text="";simulationStatus.Text="Simulation status unavailable.";foreach(var k in new[]{"manual","manualActivity","observe","stop","arm","refresh","discard"})buttons[k].Enabled=false;}
+        RefreshWorkspace();
         foreach(var b in buttons.Values)b.Alpha=b.Enabled?1f:0.56f;
     }
     void OpenSetup()
@@ -523,15 +530,21 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-11",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-12",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
             state.SetupUiRevision,state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
+            workspace=RedactedWorkspace(),
             closure=new {state.CloseRequested,state.CloseVersionPending,state.CloseArchiveTarget,state.CloseArchiveVersionKind,state.CloseArchiveManifestMatches,state.CloseArchiveDescriptionMatches,state.CloseArchiveIdentityMatches,state.CloseArchiveSourceVerified,state.CloseArchiveReadbacks,state.CloseServerConfirmed,state.CloseRuntimeAttempted,state.CloseRuntimeRevoked,state.ClosePublicArchived,state.ClosePrivateArchived,state.CloseManagementAttempted,state.CloseManagementRevoked,state.ClosePermissionsOwnerConfirmed,state.CloseCompleted},
             observation=ActivityEngine.Read(this),usageAccess=ActivityEngine.HasAccess(this),
             preview=RedactedPreview(ActivitySync.Read(this))},new JsonSerializerOptions{WriteIndented=true});
         var clip=(global::Android.Content.ClipboardManager)GetSystemService(ClipboardService)!;
         clip.PrimaryClip=ClipData.NewPlainText("Redacted diagnostics",json);Toast.MakeText(this,"Diagnostics copied",ToastLength.Short)!.Show();
+    }
+    object RedactedWorkspace()
+    {
+        try{var w=WorkspaceSync.Read(this);return new{state.PublicRevision,state.WorkspaceUpgradeRequested,state.WorkspaceVersionPending,w.Enabled,w.Status,w.AckRevision,w.PendingBaseRevision,w.Attempts,w.LastReceipt,pending=w.PendingTag.Length>0};}
+        catch{return new{Status="WORKSPACE_LOCAL_INVALID"};}
     }
     static object RedactedPreview(PreviewState p)=>new {p.Status,p.PendingObserved,p.PendingSource,p.LastObserved,p.LastReceipt,p.LastSource,p.Attempts,p.BackgroundRuns,p.Accepted,p.Cancellations,p.Marker,p.Halted,pending=p.PendingId.Length>0};
     // Binding names for Java getter/has methods can vary between Microsoft binding revisions.
@@ -637,4 +650,5 @@ public sealed partial class MainActivity:Activity
         public void OnCanceled()=>Result.TrySetException(new ProbeFailure("AUTH_CANCELLED"));
     }
 }
+
 

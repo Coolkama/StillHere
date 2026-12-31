@@ -101,3 +101,51 @@ eq(data.get('IMA1_CLOSED'),'YES');eq(n,2); // No additional Drive resources; no 
 data.set('IMA1_KEY',key);invalidateWorks=false;
 reject(stop(req('revokeRuntime')));eq(invalidations,2);eq(data.has('IMA1_KEY'),false);eq(data.get('IMA1_CLOSED'),'YES');
 console.log('PASS: '+checks+' mock owner approval, enrolment, storage, signed activity, exact receipt, idempotency, simulated cancellation, terminal shutdown, runtime revocation and refusal assertions.');
+
+// Versioned workspace deployment: same account, original project/fixture and paired key.
+// New data is an opaque binary envelope; storage uses only the existing drive.file scope.
+const cloud=ctx();let cloudFile=null,created=0,updated=0,failAfterWrite=false,shareCloud=false,badChecksum=false;
+const fid='testWorkspaceFile0001';
+data.set('IMA1_KEY',key);data.delete('IMA1_REVOKED');data.delete('IMA1_CLOSED');data.set('IMA1_APPROVED','YES');data.set('IMA1_NONCES','{}');triggerCount=0;now=deadline-10000;
+cloud.Drive.Files.generateIds=()=>({ids:[fid]});
+const oldGet=cloud.Drive.Files.get;
+cloud.Drive.Files.get=id=>id===fid?cloudFile:oldGet(id);
+cloud.Drive.Files.list=()=>({files:cloudFile?[{id:fid}]:[]});
+const oldPermissions=cloud.Drive.Permissions.list;
+cloud.Drive.Permissions.list=id=>id===fid&&shareCloud?{permissions:[{type:'user',role:'owner'},{type:'anyone',role:'reader'}]}:oldPermissions(id);
+cloud.Utilities.newBlob=(bytes,mime,name)=>({bytes:Buffer.from(bytes),mime,name});
+cloud.Utilities.formatDate=(d,zone)=>new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
+function remoteFile(meta,blob){
+  return {...meta,id:fid,owners:[{me:true,emailAddress:email}],ownedByMe:true,trashed:false,parents:cloudFile?.parents||meta.parents,
+    size:String(blob.bytes.length),sha256Checksum:badChecksum?'0'.repeat(64):crypto.createHash('sha256').update(blob.bytes).digest('hex')};
+}
+cloud.Drive.Files.create=(meta,blob)=>{assert.equal(meta.id,fid);assert.equal(cloudFile,null);cloudFile=remoteFile(meta,blob);created++;if(failAfterWrite)throw Error('lost response');return {id:fid};};
+cloud.Drive.Files.update=(meta,id,blob)=>{assert.equal(id,fid);cloudFile=remoteFile(meta,blob);updated++;if(failAfterWrite)throw Error('lost response');return {id:fid};};
+vm.runInContext(prefix+common+'\n'+fs.readFileSync(dir+'PublicWorkspace.txt','utf8')+'\n'+fs.readFileSync(dir+'Workspace.txt','utf8')+'\n'+fs.readFileSync(dir+'Schedule.txt','utf8'),cloud);
+const call=(op,payload='{}')=>cloud.doPost({postData:{contents:JSON.stringify(req(op,payload))}});
+const payload=(rev,tag,bytes)=>JSON.stringify({expectedRevision:rev,tag,digest:crypto.createHash('sha256').update(bytes).digest('hex'),ciphertext:bytes.toString('base64')});
+const one=crypto.randomBytes(96),two=crypto.randomBytes(128),three=crypto.randomBytes(88),tag1='a'.repeat(64),tag2='b'.repeat(64),tag3='c'.repeat(64);
+eq(cloud.doGet().workspaceProtocol,1);eq(unwrap(call('workspaceStatus')).workspaceRevision,0);
+reject(call('workspacePut',payload(0,tag1,Buffer.alloc(5))));eq(created,0);
+reject(call('workspacePut',payload(0,tag1,one).replace(tag1,'wrong')));eq(created,0);
+failAfterWrite=true;reject(call('workspacePut',payload(0,tag1,one)));eq(created,1);failAfterWrite=false;
+let recovered=unwrap(call('workspaceStatus'));eq(recovered.workspaceRevision,1);eq(recovered.workspaceTag,tag1);eq(recovered.workspaceDigest,crypto.createHash('sha256').update(one).digest('hex'));
+eq(unwrap(call('workspacePut',payload(0,tag1,one))).status,'WORKSPACE_SAVED');eq(created,1);
+eq(unwrap(call('workspacePut',payload(0,tag2,two))).status,'WORKSPACE_CONFLICT');eq(updated,0);
+shareCloud=true;reject(call('workspacePut',payload(1,tag2,two)));eq(updated,0);shareCloud=false;
+eq(unwrap(call('workspacePut',payload(1,tag2,two))).workspaceRevision,2);eq(updated,1);
+const goodFile=cloudFile;cloudFile={...goodFile,sha256Checksum:'0'.repeat(64)};reject(call('workspaceStatus'));cloudFile=goodFile;
+const plan={action:'start',tag:tag2,zone:'UTC',plans:[{id:nonce(),warningDays:7,graceDays:3},{id:nonce(),warningDays:15,graceDays:6}]};
+let sim=unwrap(call('schedulePreview',JSON.stringify(plan)));eq(sim.waiting,2);eq(sim.phase,'STARTED');
+reject(call('schedulePreview',JSON.stringify({action:'grace',tag:tag2})));
+sim=unwrap(call('schedulePreview',JSON.stringify({action:'warning',tag:tag2})));eq(sim.grace,2);
+sim=unwrap(call('schedulePreview',JSON.stringify({action:'grace',tag:tag2})));eq(sim.eligible,2);eq(sim.realDeliveryEnabled,false);
+eq(unwrap(call('schedulePreview',JSON.stringify({action:'grace',tag:tag2}))).eligible,2);
+eq(unwrap(call('workspacePut',payload(2,tag3,three))).workspaceRevision,3);eq(updated,2);
+eq(unwrap(call('schedulePreview',JSON.stringify({action:'status',tag:tag3}))).phase,'NOT_STARTED');
+reject(call('schedulePreview',JSON.stringify({...plan,tag:tag2})));
+eq(unwrap(call('schedulePreview',JSON.stringify({...plan,tag:tag3}))).waiting,2);
+now+=1000;eq(unwrap(call('previewActivity',activity(nonce(),now,'MANUAL_PREVIEW'))).status,'ACCEPTED');
+eq(unwrap(call('schedulePreview',JSON.stringify({action:'status',tag:tag3}))).phase,'NOT_STARTED');
+reject(call('sendMail'));reject(call('activate'));eq(triggerCount,0);
+console.log('PASS: '+checks+' total protocol assertions including cloud copy, lost receipt, CAS, privacy, checksum, release simulation and cancellation.');

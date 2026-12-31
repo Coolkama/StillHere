@@ -1,0 +1,62 @@
+// IMA workspace revision 1. This file contains only encrypted preview payload storage.
+// No mail, trigger creation, arbitrary file identifier or data download operation.
+const WS_NAME='In My Absence encrypted workspace.ima';
+const WS_MAX=6000000;
+function wsHex_(bytes){return Array.from(bytes,b=>((b+256)%256).toString(16).padStart(2,'0')).join('');}
+function wsDigest_(bytes){return wsHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes));}
+function wsFields_(){return 'id,name,mimeType,ownedByMe,owners(me,emailAddress),parents,trashed,appProperties,size,sha256Checksum';}
+function wsRead_(p,email){
+  const folder=p.getProperty(PREFIX+'FOLDER'),id=p.getProperty(PREFIX+'WORKSPACE_ID');
+  // Search only our private folder and marker, never accept an ID from the client.
+  const list=Drive.Files.list({q:"'"+folder+"' in parents and trashed = false and appProperties has { key='ImaWorkspace' and value='1' }",fields:'nextPageToken,files(id)',pageSize:10});
+  const found=list.files||[];
+  if(list.nextPageToken||found.length>1||found.length===1&&found[0].id!==id)throw Error('WORKSPACE_IDENTITY');
+  if(!found.length){
+    if(p.getProperty(PREFIX+'WORKSPACE_COMMITTED')==='YES')throw Error('WORKSPACE_MISSING');
+    return {id,revision:0,tag:'',digest:'',size:0};
+  }
+  const f=Drive.Files.get(id,{fields:wsFields_()}),a=f.appProperties||{};
+  const ps=Drive.Permissions.list(id,{fields:'nextPageToken,permissions(type,role)',pageSize:100});
+  if(f.id!==id||f.name!==WS_NAME||f.mimeType!=='application/octet-stream'||f.ownedByMe!==true||f.trashed!==false||
+     !f.owners||f.owners.length!==1||f.owners[0].me!==true||(f.owners[0].emailAddress&&f.owners[0].emailAddress!==email)||
+     !f.parents||f.parents.length!==1||f.parents[0]!==folder||ps.nextPageToken||!ps.permissions||ps.permissions.length!==1||
+     ps.permissions[0].type!=='user'||ps.permissions[0].role!=='owner'||a.ImaWorkspace!=='1'||
+     !/^[1-9][0-9]{0,8}$/.test(a.revision||'')||!/^([a-f0-9]{64})$/.test(a.tag||'')||
+     !/^[a-f0-9]{64}$/.test(a.digest||'')||f.sha256Checksum!==a.digest||
+     !Number.isSafeInteger(Number(f.size))||Number(f.size)<28||Number(f.size)>WS_MAX)throw Error('WORKSPACE_UNVERIFIED');
+  return {id,revision:Number(a.revision),tag:a.tag,digest:a.digest,size:Number(f.size)};
+}
+function wsReply_(key,q,r,w,status){return signed_(key,q.nonce,Object.assign({},r,{success:true,status,workspaceRevision:w.revision,workspaceTag:w.tag,workspaceDigest:w.digest,workspaceBytes:w.size,workspaceProtocol:1}));}
+function workspaceOperation_(p,key,q,r){
+  const email=Session.getEffectiveUser().getEmail();
+  let prior=wsRead_(p,email);
+  if(prior.revision>0&&p.getProperty(PREFIX+'WORKSPACE_COMMITTED')!=='YES')p.setProperty(PREFIX+'WORKSPACE_COMMITTED','YES');
+  if(q.operation==='workspaceStatus')return wsReply_(key,q,r,prior,'WORKSPACE_STATUS');
+  const a=JSON.parse(q.payload);
+  if(!a||Object.keys(a).sort().join(',')!=='ciphertext,digest,expectedRevision,tag'||
+     !Number.isSafeInteger(a.expectedRevision)||a.expectedRevision<0||a.expectedRevision>=999999999||
+     typeof a.tag!=='string'||!/^[a-f0-9]{64}$/.test(a.tag)||typeof a.digest!=='string'||!/^[a-f0-9]{64}$/.test(a.digest)||
+     typeof a.ciphertext!=='string'||a.ciphertext.length>8000000||!/^[A-Za-z0-9+/]+={0,2}$/.test(a.ciphertext))return deny_();
+  const bytes=Utilities.base64Decode(a.ciphertext);
+  if(bytes.length<28||bytes.length>WS_MAX||wsDigest_(bytes)!==a.digest)return deny_();
+  if(prior.revision>0&&prior.tag===a.tag&&prior.digest===a.digest)
+    return wsReply_(key,q,r,prior,'WORKSPACE_SAVED');
+  if(prior.revision!==a.expectedRevision)return wsReply_(key,q,r,prior,'WORKSPACE_CONFLICT');
+  let id=prior.id;
+  if(!id){
+    const generated=Drive.Files.generateIds({count:1,space:'drive'}).ids;
+    if(!generated||generated.length!==1||!/^[A-Za-z0-9_-]{10,200}$/.test(generated[0]))throw Error('WORKSPACE_ID');
+    id=generated[0];p.setProperty(PREFIX+'WORKSPACE_ID',id);
+    if(p.getProperty(PREFIX+'WORKSPACE_ID')!==id)throw Error('WORKSPACE_ID_UNCONFIRMED');
+  }
+  const metadata={name:WS_NAME,mimeType:'application/octet-stream',appProperties:{ImaWorkspace:'1',revision:String(prior.revision+1),tag:a.tag,digest:a.digest}};
+  const blob=Utilities.newBlob(bytes,'application/octet-stream',WS_NAME);
+  if(prior.revision===0)Drive.Files.create(Object.assign({id,parents:[p.getProperty(PREFIX+'FOLDER')]},metadata),blob,{fields:'id'});
+  else Drive.Files.update(metadata,id,blob,{fields:'id'});
+  const after=wsRead_(p,email);
+  if(after.id!==id||after.revision!==prior.revision+1||after.tag!==a.tag||after.digest!==a.digest||after.size!==bytes.length)throw Error('WORKSPACE_WRITE_UNCONFIRMED');
+  p.setProperty(PREFIX+'WORKSPACE_COMMITTED','YES');
+  // Old simulations cannot survive a content revision.
+  p.deleteProperty(PREFIX+'SCHEDULE_SIMULATION');
+  return wsReply_(key,q,r,after,'WORKSPACE_SAVED');
+}

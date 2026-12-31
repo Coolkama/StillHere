@@ -7,7 +7,7 @@
     <ApplicationId>com.coolkama.inmyabsence</ApplicationId>
     <ApplicationTitle>In My Absence</ApplicationTitle>
     <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.2.0-preview</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>0.3.0-preview</ApplicationDisplayVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AndroidPackageFormats>apk</AndroidPackageFormats>
@@ -21,4 +21,5 @@
     <PackageReference Include="Xamarin.GooglePlayServices.Auth" Version="122.0.0" />
   </ItemGroup>
 </Project>
+
 

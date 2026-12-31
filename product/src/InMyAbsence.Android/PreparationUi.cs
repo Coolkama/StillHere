@@ -54,7 +54,7 @@ public sealed partial class MainActivity
             void SaveNext(){
                 try{
                     var records=LocalDraftStore.SavePreferences(this,next);
-                    RenderDraftList(records);preferenceError!.Text="";
+                    RenderDraftList(records);WorkspaceChanged();preferenceError!.Text="";
                     Toast.MakeText(this,"Settings saved",ToastLength.Short)!.Show();
                 }catch{preferenceError!.Text="Settings could not be saved. Existing data has not been deliberately reset.";}
             }
@@ -151,3 +151,4 @@ public sealed partial class MainActivity
         return new(Guid.NewGuid(),name,output.ToArray());
     }
 }
+

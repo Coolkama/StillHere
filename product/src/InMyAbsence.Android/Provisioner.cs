@@ -17,6 +17,11 @@ public sealed class BackendState
     public int PrivateVersion {get;set;}
     public int SetupUiRevision {get;set;}
     public int PublicVersion {get;set;}
+    public int PublicRevision {get;set;}
+    public bool WorkspaceUpgradeRequested {get;set;}
+    public int WorkspaceUpgradeVersion {get;set;}
+    public bool WorkspaceVersionPending {get;set;}
+    public string WorkspaceVersionMarker {get;set;}="";
     public string Pending {get;set;}="";
     public string Status {get;set;}="READY";
     public int AuthSilent {get;set;}
@@ -128,11 +133,11 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         dependencies=new {enabledAdvancedServices=new[]{new {userSymbol="Drive",serviceId="drive",version="v3"}}},
         oauthScopes=Scopes,webapp=new{access=owner?"MYSELF":"ANYONE_ANONYMOUS",executeAs=owner?"USER_ACCESSING":"USER_DEPLOYING"}});
     sealed record FileAsset(string name,string type,string source);
-    FileAsset[] Files(bool owner)
+    FileAsset[] Files(bool owner,int? revision=null)
     {
         Require(Regex.IsMatch(s.EnrolCommitment,@"\A[A-Za-z0-9+/]{43}=\z") && s.EnrolDeadline>0,"COMMITMENT_NOT_READY");
         var prefix="const ENROL_COMMITMENT="+JsonSerializer.Serialize(s.EnrolCommitment)+";\nconst ENROL_DEADLINE="+s.EnrolDeadline+";\n";
-        List<FileAsset> files=[new("appsscript","JSON",Manifest(owner)),new("Code","SERVER_JS",prefix+Asset("Common.txt")+"\n"+Asset(owner?"Owner.txt":"Public.txt"))];
+        List<FileAsset> files=[new("appsscript","JSON",Manifest(owner)),new("Code","SERVER_JS",prefix+Asset("Common.txt")+"\n"+Asset(owner?"Owner.txt":(revision??s.PublicRevision)==1?"PublicWorkspace.txt":"Public.txt")+(!owner&&(revision??s.PublicRevision)==1?"\n"+Asset("Workspace.txt")+"\n"+Asset("Schedule.txt"):""))];
         if(owner)files.Add(new("Setup","HTML",Asset(SetupPresentationRules.AssetName(s.SetupUiRevision))));return files.ToArray();
     }
     static string Str(JsonElement j,string p)=>j.GetProperty(p).GetString()??"";
@@ -255,7 +260,61 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         s.Pending="VERIFY_DEPLOYMENTS";save();
         await VerifyDeployments();s.Pending="";s.Status="WAITING_FOR_GOOGLE";s.DeploymentsVerified=true;s.AwaitingSetup=true;save();
     }
-    FileAsset[] CloseFiles()=>[new("appsscript","JSON",Manifest(false)),new("Code","SERVER_JS",Asset("Common.txt")+"\n"+Asset("Close.txt"))];
+    // Only explicitly requested workspace upgrade; verify existing immutable source and URLs.
+    // No new deployment or scopes. If version creation response is lost, recover by exact
+    // unique description + immutable source; never blindly repeat an ambiguous create.
+    public async Task UpgradeWorkspace()
+    {
+        Require(!s.CloseRequested&&s.WorkspaceUpgradeRequested&&s.DeploymentsVerified&&!s.AwaitingSetup&&
+            s.Pending.Length==0&&s.Status=="SETUP_COMPLETE"&&s.PublicRevision is 0 or 1,"WORKSPACE_UPGRADE_BLOCKED");
+        if(s.PublicRevision==1)return;
+        await VerifyTitle();await VerifyAssets(true,s.PrivateVersion);await VerifyFiles(Files(false,0),s.PublicVersion);
+        var priv=await Req(HttpMethod.Get,Project+"/deployments/"+s.PrivateId);
+        Require(ValidateDeployment(priv,true,s.PrivateVersion,s.PrivateId,false)==s.PrivateUrl,"ENDPOINT_MISMATCH");
+        string path=Project+"/deployments/"+s.PublicId;
+        var pub=await Req(HttpMethod.Get,path);
+        int current=pub.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();
+        Require(current==s.PublicVersion||(s.WorkspaceUpgradeVersion>0&&current==s.WorkspaceUpgradeVersion),"WORKSPACE_DEPLOYMENT_CHANGED");
+        Require(ValidateDeployment(pub,false,current,s.PublicId,false)==s.PublicUrl,"ENDPOINT_MISMATCH");
+        var target=Files(false,1);
+        if(s.WorkspaceUpgradeVersion==0)
+        {
+            if(s.WorkspaceVersionPending)
+            {
+                Require(s.WorkspaceVersionMarker.StartsWith("IMA workspace upgrade ",StringComparison.Ordinal),"WORKSPACE_VERSION_MARKER_INVALID");
+                var versions=await Req(HttpMethod.Get,Project+"/versions?pageSize=50");
+                Require(!versions.TryGetProperty("nextPageToken",out var next)||string.IsNullOrEmpty(next.GetString()),"WORKSPACE_VERSION_LIST_INCOMPLETE");
+                var matches=versions.GetProperty("versions").EnumerateArray().Where(v=>v.TryGetProperty("description",out var d)&&d.GetString()==s.WorkspaceVersionMarker).ToArray();
+                Require(matches.Length==1,"WORKSPACE_VERSION_UNCONFIRMED");
+                int recovered=matches[0].GetProperty("versionNumber").GetInt32();
+                await VerifyFiles(target,recovered);s.WorkspaceUpgradeVersion=recovered;s.WorkspaceVersionPending=false;save();
+            }
+            else
+            {
+                try{await VerifyFiles(Files(false,0));}catch(ProbeFailure){await VerifyFiles(target);}
+                report("Updating In My Absence on your Google account…");
+                await Req(HttpMethod.Put,Project+"/content",new {files=target});
+                await VerifyFiles(target);
+                s.WorkspaceVersionMarker="IMA workspace upgrade "+Guid.NewGuid().ToString("N");
+                s.WorkspaceVersionPending=true;save();
+                JsonElement ver;
+                try{ver=await Req(HttpMethod.Post,Project+"/versions",new{description=s.WorkspaceVersionMarker});}
+                catch(ProbeFailure e) when(e.Message=="GOOGLE_HTTP_401"){s.WorkspaceVersionPending=false;save();throw;}
+                int number=ver.GetProperty("versionNumber").GetInt32();Require(number>0,"WORKSPACE_VERSION_INVALID");
+                await VerifyFiles(target,number);s.WorkspaceUpgradeVersion=number;s.WorkspaceVersionPending=false;save();
+            }
+        }
+        await VerifyFiles(target,s.WorkspaceUpgradeVersion);
+        if(current!=s.WorkspaceUpgradeVersion)
+            await Req(HttpMethod.Put,path,new{deploymentConfig=new{scriptId=s.ScriptId,versionNumber=s.WorkspaceUpgradeVersion,manifestFileName="appsscript",description=PublicDescription}});
+        await Recovery.Run(async()=>{
+            var observed=await Req(HttpMethod.Get,path);
+            Require(ValidateDeployment(observed,false,s.WorkspaceUpgradeVersion,s.PublicId,false)==s.PublicUrl,"WORKSPACE_DEPLOYMENT_UNCONFIRMED");
+        },e=>Recovery.IsTransient(e)||e is ProbeFailure p&&p.Message=="DEPLOYMENT_CONFIG_MISMATCH",
+        ()=>report("Waiting for Google to confirm the update…"));
+        s.PublicVersion=s.WorkspaceUpgradeVersion;s.PublicRevision=1;save();
+    }
+    FileAsset[] CloseFiles()=>[new("appsscript","JSON",Manifest(false)),new("Code","SERVER_JS",Asset("Common.txt")+"\n"+Asset(s.PublicRevision==1?"CloseWorkspace.txt":"Close.txt"))];
 
     // Retain the original deployment identity/URL, never create a second live endpoint.
     // Check both exact recorded versions/configurations before changing any code.
@@ -271,6 +330,12 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         string path=Project+"/deployments/"+s.PublicId;
         var pub=await Req(HttpMethod.Get,path);
         int current=pub.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();
+        if(s.PublicRevision==0&&s.WorkspaceUpgradeVersion>0&&current==s.WorkspaceUpgradeVersion)
+        {
+            await VerifyFiles(Files(false,1),current);
+            Require(ValidateDeployment(pub,false,current,s.PublicId,false)==s.PublicUrl,"ENDPOINT_MISMATCH");
+            s.PublicRevision=1;s.PublicVersion=current;save();
+        }
         Require(current==s.PublicVersion||(s.CloseVersion>0&&current==s.CloseVersion),"CLOSE_DEPLOYMENT_CHANGED");
         Require(ValidateDeployment(pub,false,current,s.PublicId)==s.PublicUrl,"ENDPOINT_MISMATCH");
         if(s.CloseVersion==0)
@@ -279,7 +344,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
             // A response may be lost after uploading HEAD. Retry only if HEAD matches
             // the original public source or this exact terminal source.
             var expected=CloseFiles();
-            try{await VerifyAssets(false);}catch(ProbeFailure){await VerifyFiles(expected);}
+            try{await VerifyAssets(false);}catch(ProbeFailure){try{await VerifyFiles(expected);}catch(ProbeFailure) when(s.PublicRevision==0&&s.WorkspaceUpgradeRequested){await VerifyFiles(Files(false,1));}}
             await Req(HttpMethod.Put,Project+"/content",new {files=expected});
             await VerifyFiles(expected);
             s.CloseVersionPending=true;save();
@@ -374,3 +439,4 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         // Public executor may not have granted runtime permissions yet. Configuration/source proof is distinct from runtime verification.
     }
 }
+

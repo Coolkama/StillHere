@@ -1,0 +1,49 @@
+// Actual stored workspace revision drives explicit simulated warning/grace/cancellation.
+// No wall-clock release, no trigger, no email transmission. The same eligibility
+// predicates can later be used by a separately authorised delivery engine.
+function localDay_(millis,zone){
+  const date=Utilities.formatDate(new Date(millis),zone,'yyyy-MM-dd');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('CALENDAR');
+  const parts=date.split('-').map(Number);
+  return Math.floor(Date.UTC(parts[0],parts[1]-1,parts[2])/86400000);
+}
+function scheduleEligibility_(plan,at,lastActivity,warningAt,zone){
+  if(!Number.isSafeInteger(at)||!Number.isSafeInteger(lastActivity)||lastActivity<=0||at<lastActivity)return 'HELD';
+  if(localDay_(at,zone)-localDay_(lastActivity,zone)<plan.warningDays)return 'WAITING';
+  if(!warningAt)return 'WARNING_DUE';
+  if(warningAt<lastActivity||warningAt>at)return 'HELD';
+  // A conservative grace interval: both calendar days and full elapsed days.
+  return localDay_(at,zone)-localDay_(warningAt,zone)>=plan.graceDays&&at-warningAt>=plan.graceDays*86400000?'ELIGIBLE_SIMULATION':'GRACE';
+}
+function schedulePreview_(p,key,q,r,now){
+  const a=JSON.parse(q.payload),w=wsRead_(p,Session.getEffectiveUser().getEmail());
+  if(!a||!['start','warning','grace','status'].includes(a.action)||typeof a.tag!=='string'||a.tag!==w.tag||w.revision<1)return deny_();
+  const sk=PREFIX+'SCHEDULE_SIMULATION';
+  let l=JSON.parse(p.getProperty(sk)||'null');
+  if(a.action==='start'){
+    if(Object.keys(a).sort().join(',')!=='action,plans,tag,zone'||typeof a.zone!=='string'||a.zone.length>100||
+       !Array.isArray(a.plans)||!a.plans.length||a.plans.length>20)return deny_();
+    localDay_(now,a.zone);
+    if(a.plans.some(x=>!x||Object.keys(x).sort().join(',')!=='graceDays,id,warningDays'||
+       typeof x.id!=='string'||!/^[a-f0-9]{32}$/.test(x.id)||![x.warningDays,x.graceDays].every(d=>Number.isInteger(d)&&d>=1&&d<=365))||
+       new Set(a.plans.map(x=>x.id)).size!==a.plans.length)return deny_();
+    l={tag:w.tag,revision:w.revision,zone:a.zone,plans:a.plans,start:now,virtualNow:now,warned:0,phase:'STARTED'};
+    p.setProperty(sk,JSON.stringify(l));
+  }else{
+    if(Object.keys(a).sort().join(',')!=='action,tag')return deny_();
+    if(!l||l.tag!==w.tag||l.revision!==w.revision)
+      return signed_(key,q.nonce,Object.assign({},r,{success:true,status:'SCHEDULE_PREVIEW',phase:'NOT_STARTED',waiting:0,warningDue:0,grace:0,eligible:0}));
+    if(a.action==='warning'&&l.phase==='STARTED'){
+      l.virtualNow=l.start+(Math.max(...l.plans.map(x=>x.warningDays))+1)*86400000;
+      if(l.plans.some(x=>scheduleEligibility_(x,l.virtualNow,l.start,0,l.zone)!=='WARNING_DUE'))return deny_();
+      // Explicit synthetic warning receipt, never a mail receipt.
+      l.warned=l.virtualNow;l.phase='WARNING_SIMULATED';p.setProperty(sk,JSON.stringify(l));
+    }else if(a.action==='grace'&&l.phase==='WARNING_SIMULATED'){
+      l.virtualNow=l.warned+(Math.max(...l.plans.map(x=>x.graceDays))+1)*86400000;
+      l.phase='GRACE_SIMULATED';p.setProperty(sk,JSON.stringify(l));
+    }else if(a.action!=='status'&&!(a.action==='warning'&&l.phase==='WARNING_SIMULATED')&&!(a.action==='grace'&&l.phase==='GRACE_SIMULATED'))return deny_();
+  }
+  let waiting=0,warningDue=0,grace=0,eligible=0;
+  l.plans.forEach(x=>{const v=scheduleEligibility_(x,l.virtualNow,l.start,l.warned,l.zone);if(v==='WAITING'||v==='HELD')waiting++;else if(v==='WARNING_DUE')warningDue++;else if(v==='GRACE')grace++;else if(v==='ELIGIBLE_SIMULATION')eligible++;});
+  return signed_(key,q.nonce,Object.assign({},r,{success:true,status:'SCHEDULE_PREVIEW',phase:l.phase,waiting,warningDue,grace,eligible}));
+}

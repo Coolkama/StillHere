@@ -73,7 +73,7 @@ public sealed partial class MainActivity
             search.TextChanged+=(_,_)=>RenderDraftResults(records,search.Text??"");
             var notice=Card(draftList);notice.Background=Rounded(Warm,Warm,12);
             var noticeLabel=Label(notice,"Fictional test details only",13,true);noticeLabel.SetTextColor(Amber);
-            var note=Label(notice,"Messages and selected files are encrypted on this phone. Nothing is uploaded or sent. Uninstalling removes access to this local copy.",12);note.SetTextColor(Amber);
+            var note=Label(notice,"Messages and selected files are encrypted on this phone. If message storage is connected, saved changes synchronise to your Google account. Nothing is delivered. Keep this installation.",12);note.SetTextColor(Amber);
         }
         catch
         {
@@ -197,7 +197,7 @@ public sealed partial class MainActivity
         DraftButton(form,"Review message",()=>SaveEditedDraft(true));
         DraftButton(form,"Cancel",()=>Confirm("Discard unsaved edits?","Only changes saved to the local draft will be retained.",()=>{RenderDraftList();contentScroll.ScrollTo(0,0);}));
         if(existing is not null)
-            DraftButton(form,"Delete draft",()=>Confirm("Delete this draft?","The saved local draft will be removed from the active list. No Google files or messages will be changed.",()=>DeleteDraft(existing)));
+            DraftButton(form,"Delete draft",()=>Confirm("Delete this draft?","The saved local draft will be removed from the active list. If message storage is connected, the encrypted Google copy will be updated. No emails will be sent.",()=>DeleteDraft(existing)));
         contentScroll.ScrollTo(0,0);
     }
 
@@ -258,7 +258,7 @@ public sealed partial class MainActivity
         try
         {
             var records=LocalDraftStore.Save(this,editingDraft?.Id??Guid.Empty,editingDraft?.Revision??0,content,reviewed,prefs);
-            RenderDraftList(records);contentScroll.ScrollTo(0,0);
+            RenderDraftList(records);WorkspaceChanged();contentScroll.ScrollTo(0,0);
             Toast.MakeText(this,reviewed?"Message reviewed · delivery off":"Draft saved on this phone",ToastLength.Short)!.Show();
         }
         catch(ArgumentException e){draftError.Text=e.Message;}
@@ -270,10 +270,11 @@ public sealed partial class MainActivity
         try
         {
             var records=LocalDraftStore.Delete(this,record.Id,record.Revision);
-            RenderDraftList(records);contentScroll.ScrollTo(0,0);
+            RenderDraftList(records);WorkspaceChanged();contentScroll.ScrollTo(0,0);
             Toast.MakeText(this,"Draft removed",ToastLength.Short)!.Show();
         }
         catch{draftError.Text="The draft could not be removed. Reopen it before retrying.";}
     }
 }
+
 
