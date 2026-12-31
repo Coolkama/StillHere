@@ -12,3 +12,5 @@ Build correction: use Google Identity's static builder factory, as with the veri
 
 
 31 December 2026 — 0.2.0-preview: integrated native message preparation, selected contact email, encrypted test attachments, independent/default release schedules, explicit shared To review and review reminders. Preserve previous drafts, signer, backend immutable source, and disabled real monitoring/delivery.
+
+Build correction: explicitly construct ReleaseSchedule to avoid target-typed record copy-constructor ambiguity.

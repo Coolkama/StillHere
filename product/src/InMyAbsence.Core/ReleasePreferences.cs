@@ -11,7 +11,7 @@ public sealed record ReleaseSchedule(int WarningDays=7,int GraceDays=3)
 }
 public sealed record ReleasePreferences(ReleaseSchedule Schedule,string WarningEmail="",string TimeZoneId="UTC",int ReviewAfterDays=0)
 {
-    public static ReleasePreferences Default=>new(new());
+    public static ReleasePreferences Default=>new(new ReleaseSchedule());
     public void Validate()
     {
         if(Schedule is null)throw new ArgumentException("Choose a release schedule.");
