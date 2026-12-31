@@ -42,7 +42,7 @@ public sealed partial class MainActivity
         draftEditorOpen=false;editingDraft=null;recipientInputs.Clear();
         draftEditor.RemoveAllViews();draftEditor.Visibility=ViewStates.Gone;
         draftList.RemoveAllViews();draftList.Visibility=ViewStates.Visible;
-        Heading(draftList,"Your workspace","Messages","Write to an individual or a group, and choose what to share.");
+        Heading(draftList,"","Messages","Write to an individual or a group, and choose what to share.");
         try
         {
             var records=supplied??LocalDraftStore.Read(this);

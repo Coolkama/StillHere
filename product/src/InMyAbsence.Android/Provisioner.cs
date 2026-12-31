@@ -15,6 +15,7 @@ public sealed class BackendState
     public string PublicId {get;set;}="";
     public string PublicUrl {get;set;}="";
     public int PrivateVersion {get;set;}
+    public int SetupUiRevision {get;set;}
     public int PublicVersion {get;set;}
     public string Pending {get;set;}="";
     public string Status {get;set;}="READY";
@@ -105,7 +106,7 @@ public static class Transport
             string html=await r.Content.ReadAsStringAsync();
             // Reject ambiguity instead of treating arbitrary HTML as an access-proof.
             return (html.Contains("accounts.google.com",StringComparison.OrdinalIgnoreCase)||html.Contains("You need access",StringComparison.OrdinalIgnoreCase))
-                &&!html.Contains("Setting up your private space",StringComparison.Ordinal);
+                &&!SetupPresentationRules.LooksLikeSetupPage(html);
         }
         return false;
     }
@@ -132,7 +133,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         Require(Regex.IsMatch(s.EnrolCommitment,@"\A[A-Za-z0-9+/]{43}=\z") && s.EnrolDeadline>0,"COMMITMENT_NOT_READY");
         var prefix="const ENROL_COMMITMENT="+JsonSerializer.Serialize(s.EnrolCommitment)+";\nconst ENROL_DEADLINE="+s.EnrolDeadline+";\n";
         List<FileAsset> files=[new("appsscript","JSON",Manifest(owner)),new("Code","SERVER_JS",prefix+Asset("Common.txt")+"\n"+Asset(owner?"Owner.txt":"Public.txt"))];
-        if(owner)files.Add(new("Setup","HTML",Asset("Setup.txt")));return files.ToArray();
+        if(owner)files.Add(new("Setup","HTML",Asset(SetupPresentationRules.AssetName(s.SetupUiRevision))));return files.ToArray();
     }
     static string Str(JsonElement j,string p)=>j.GetProperty(p).GetString()??"";
     static void Require(bool b,string error){if(!b)throw new ProbeFailure(error);}
@@ -235,6 +236,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         if(!retry)s.Title="In-My-Absence-Preview-"+Guid.NewGuid().ToString("N")[..12];
         // Before EACH POST, replace the retryable status with an unresolved-write fence.
         // A crash or timeout cannot look like a definite HTTP 401 on the next launch.
+        s.SetupUiRevision=SetupPresentationRules.CurrentRevision;
         s.Pending="CREATE_PROJECT";s.Status="CREATING_PROJECT";save();
         JsonElement j;
         try{j=await Req(HttpMethod.Post,Base,new{title=s.Title});}
@@ -248,8 +250,8 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         await VerifyTitle();
         var f=await Req(HttpMethod.Get,Project+"/content");
         Require(!f.TryGetProperty("files",out var list)||list.EnumerateArray().All(x=>Str(x,"name")=="appsscript"&&Str(x,"type")=="JSON"),"PROJECT_NOT_EMPTY");
-        report("Creating separate private owner setup.");s.PrivateVersion=await UploadAndVersion(true);save();await Deploy(true,s.PrivateVersion);
-        report("Creating separate public signed endpoint.");s.PublicVersion=await UploadAndVersion(false);save();await Deploy(false,s.PublicVersion);
+        report("In My Absence is being set up privately on your Google account.");s.PrivateVersion=await UploadAndVersion(true);save();await Deploy(true,s.PrivateVersion);
+        report("Getting everything ready…");s.PublicVersion=await UploadAndVersion(false);save();await Deploy(false,s.PublicVersion);
         s.Pending="VERIFY_DEPLOYMENTS";save();
         await VerifyDeployments();s.Pending="";s.Status="WAITING_FOR_GOOGLE";s.DeploymentsVerified=true;s.AwaitingSetup=true;save();
     }

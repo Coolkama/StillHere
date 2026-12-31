@@ -28,9 +28,9 @@ public sealed partial class MainActivity:Activity
     const string Projects="https://www.googleapis.com/auth/script.projects";
     const string Deployments="https://www.googleapis.com/auth/script.deployments";
     readonly Dictionary<string,Button> buttons=[];
-    TextView status=null!,progress=null!,activityStatus=null!,homeActivity=null!,homeConnection=null!,connectionDetails=null!,usageHelp=null!,simulationStatus=null!,homeHeadline=null!,homeLast=null!,activityHeadline=null!,activityLast=null!,activityConnection=null!,activityHeroCopy=null!,recentActivity=null!;
+    TextView status=null!,progress=null!,activityStatus=null!,homeActivity=null!,usageHelp=null!,simulationStatus=null!,homeHeadline=null!,homeLast=null!,activityHeadline=null!,activityLast=null!,activityHeroCopy=null!,recentActivity=null!;
     ImageView homeHeroArt=null!,activityHeroArt=null!;
-    LinearLayout setupPage=null!,welcomeCard=null!,checkInIntroCard=null!,connectCard=null!,homePage=null!,messagesPage=null!,activityPage=null!,settingsPage=null!,navigation=null!;
+    LinearLayout setupPage=null!,welcomeCard=null!,checkInIntroCard=null!,connectCard=null!,homePage=null!,messagesPage=null!,activityPage=null!,settingsPage=null!,navigation=null!,accountAccessProblem=null!;
     ScrollView contentScroll=null!;
     WorkspaceInsets? workspaceInsets;
     readonly Dictionary<string,Button> navigationButtons=[];
@@ -97,6 +97,12 @@ public sealed partial class MainActivity:Activity
         progress=Label(layout,"",14);progress.SetPadding(0,Dp(5),0,0);progress.Visibility=ViewStates.Gone;
         progress.TextChanged+=(_,_)=>progress.Visibility=string.IsNullOrWhiteSpace(progress.Text)?ViewStates.Gone:ViewStates.Visible;
 
+        accountAccessProblem=Card(layout);
+        Label(accountAccessProblem,"Account access needs attention",18,true);
+        Label(accountAccessProblem,"Check access to your Google account before continuing.",14);
+        Add(accountAccessProblem,"checkAccount","Check account access",()=>Finish(false));
+        accountAccessProblem.Visibility=ViewStates.Gone;
+
         // A fresh user receives a short guided explanation before Google asks for consent.
         // Incomplete or ambiguous provisioning resumes at the connection screen, not at the beginning.
         setupPage=Page(layout);
@@ -117,10 +123,10 @@ public sealed partial class MainActivity:Activity
 
         connectCard=Card(setupPage);
         WizardStep(connectCard,3);
-        Label(connectCard,"Your private space",25,true);
-        Label(connectCard,"Your Google account will host your own secure space. The app handles the technical setup; you review the permissions Google requests.",16);
+        Label(connectCard,"Your Google account",25,true);
+        Label(connectCard,"In My Absence uses your Google account to record check-ins and, when delivery is available, send the messages you choose. We’ll set it up privately on your account.",16);
         status=Label(connectCard,"",17,true);
-        Add(connectCard,"start","Connect my Google account",()=>Confirm("Connect your private space?","The app will create a private preview space in your Google account and verify the permissions needed in future. Google will ask you to review them. No emails or scheduled tasks will be created.",StartSetup));
+        Add(connectCard,"start","Connect my Google account",()=>Confirm("Connect your Google account?","In My Absence will set up a small test folder in your Google account. Google will ask for permission to use its storage, send email and run scheduled tasks in future. In this preview no emails or scheduled tasks will be created.",StartSetup));
         Add(connectCard,"retrySetup","Resume connection",StartSetup);
         Add(connectCard,"continue","Continue Google setup",OpenSetup);
         Add(connectCard,"settings","Open Google Apps Script settings",()=>StartActivity(new Intent(Intent.ActionView,global::Android.Net.Uri.Parse("https://script.google.com/home/usersettings"))));
@@ -128,8 +134,8 @@ public sealed partial class MainActivity:Activity
         Add(connectCard,"setupCopy","Copy redacted diagnostics",Copy);
 
         homePage=Page(layout);
-        Heading(homePage,"Your space","Good to see you.","Decide what to share, who receives it and when.");
-        BuildHero(homePage,"manual",out homeConnection,out homeHeadline,out homeActivity,out homeLast,out homeHeroArt);
+        Heading(homePage,"","Good to see you.","Decide what to share, who receives it and when.");
+        BuildHero(homePage,"manual",out homeHeadline,out homeActivity,out homeLast,out homeHeroArt);
         var schedule=Card(homePage);
         Label(schedule,"Your release schedule",18,true);
         MutedLabel(schedule,"No release schedule is active. Delivery is disabled in this preview.",13);
@@ -150,36 +156,33 @@ public sealed partial class MainActivity:Activity
         BuildDraftWorkspace();
 
         activityPage=Page(layout);
-        Heading(activityPage,"Your workspace","Check-ins","Manage your activity and manual confirmations.");
-        BuildHero(activityPage,"manualActivity",out activityConnection,out activityHeadline,out activityHeroCopy,out activityLast,out activityHeroArt);
+        Heading(activityPage,"","Check-ins","Manage your automatic and manual check-ins.");
+        BuildHero(activityPage,"manualActivity",out activityHeadline,out activityHeroCopy,out activityLast,out activityHeroArt);
         var activityCard=Card(activityPage);
         Label(activityCard,"Activity",18,true);
         activityStatus=MutedLabel(activityCard,"",13);
         Add(activityCard,"refresh","Refresh activity status",()=>ActivityAction(async()=>{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);}));
         var automatic=Card(activityPage);
         Label(automatic,"Automatic activity",18,true);
-        Label(automatic,"Only qualifying lock-screen dismissal times are sent to your private preview space. They do not identify who used the phone.",15);
+        Label(automatic,"Only qualifying phone unlock times are recorded in this preview. They do not identify who used the phone.",15);
         Add(automatic,"usage","Open Usage Access settings",()=>StartActivity(new Intent(global::Android.Provider.Settings.ActionUsageAccessSettings)));
         usageHelp=Label(automatic,"In Android's Usage Access settings, select In My Absence and allow access. You can use manual check-ins without it.",14);
-        Add(automatic,"observe","Enable automatic activity preview",()=>Confirm("Enable automatic activity preview?","The app will observe lock-screen dismissals locally and send qualifying timestamps to your private test backend. Scheduled Android work may be delayed. Device use does not establish identity, and no release can occur.",()=>ActivityAction(()=>ActivitySync.StartObservation(this))));
+        Add(automatic,"observe","Enable automatic activity preview",()=>Confirm("Enable automatic activity preview?","In My Absence will record qualifying unlock times on your Google account. Automatic check-ins may take a little while to register. They do not establish who used the phone, and no messages can be delivered.",()=>ActivityAction(()=>ActivitySync.StartObservation(this))));
         Add(automatic,"stop","Stop automatic activity preview",()=>ActivityAction(()=>ActivitySync.StopObservation(this)));
-        Add(automatic,"discard","Discard pending preview activity",()=>Confirm("Discard the pending preview?","If a response was lost, this activity may already have been recorded on the preview backend. This stops retrying it locally; it cannot retract a receipt.",()=>ActivityAction(()=>ActivitySync.Discard(this))));
+        Add(automatic,"discard","Discard pending preview activity",()=>Confirm("Discard the pending preview?","If confirmation was lost, this check-in may already have been recorded. This stops retrying it locally; it cannot retract a receipt.",()=>ActivityAction(()=>ActivitySync.Discard(this))));
 
         settingsPage=Page(layout);
-        Heading(settingsPage,"Your workspace","Settings","Your preferences and personal service.");
-        var connection=Card(settingsPage);
-        Label(connection,"Personal service",18,true);
-        connectionDetails=Label(connection,"",15);
-        Add(connection,"verify","Verify connection",()=>Finish(false));
+        Heading(settingsPage,"","Settings","Your preferences.");
         var privacy=Card(settingsPage);
         Label(privacy,"Privacy & control",18,true);
-        Label(privacy,"Your private Google space belongs to your account. Test message drafts stay encrypted on this phone. Real monitoring and delivery remain disabled.",15);
+        Label(privacy,"In My Absence is set up on your own Google account. Test message drafts stay encrypted on this phone. Real monitoring and delivery remain disabled.",15);
         var diagnostic=Card(settingsPage);
         Label(diagnostic,"Preview & support",18,true);
         simulationStatus=Label(diagnostic,"",15);
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
+        Add(diagnostic,"verify","Check account access",()=>Finish(false));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        MutedLabel(diagnostic,"Version 0.1.6-preview",12);
+        MutedLabel(diagnostic,"Version 0.1.9-preview",12);
 
         var closeCard=Card(settingsPage);
         Label(closeCard,"Close your service",18,true);
@@ -312,13 +315,13 @@ public sealed partial class MainActivity:Activity
     }
     void Heading(LinearLayout parent,string eyebrow,string title,string description)
     {
-        var k=Label(parent,eyebrow,11,true);k.SetTextColor(Muted);k.SetPadding(0,0,0,Dp(3));
+        if(!string.IsNullOrWhiteSpace(eyebrow)){var k=Label(parent,eyebrow,11,true);k.SetTextColor(Muted);k.SetPadding(0,0,0,Dp(3));}
         var h=Label(parent,title,29,true);h.SetPadding(0,0,0,Dp(4));
         MutedLabel(parent,description,13);
     }
     void WizardStep(LinearLayout parent,int step)
     {
-        MutedLabel(parent,"Step "+step+" of 3  ·  Private space setup",12);
+        MutedLabel(parent,"Step "+step+" of 3  ·  Getting started",12);
         var track=new LinearLayout(this){Orientation=Orientation.Horizontal};
         for(int i=1;i<=3;i++){
             var part=new View(this);part.Background=Rounded(i<=step?Green:Line,i<=step?Green:Line,3);
@@ -326,14 +329,13 @@ public sealed partial class MainActivity:Activity
         }
         var lp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent);lp.BottomMargin=Dp(16);parent.AddView(track,lp);
     }
-    void BuildHero(LinearLayout parent,string actionKey,out TextView connection,out TextView headline,out TextView copy,out TextView last,out ImageView art)
+    void BuildHero(LinearLayout parent,string actionKey,out TextView headline,out TextView copy,out TextView last,out ImageView art)
     {
         var hero=Card(parent);hero.Background=Rounded(Deep,Deep,20);
         hero.SetPadding(Dp(17),Dp(17),Dp(17),Dp(13));
         var top=new LinearLayout(this){Orientation=Orientation.Horizontal};top.SetGravity(GravityFlags.CenterVertical);hero.AddView(top);
         var words=new LinearLayout(this){Orientation=Orientation.Vertical};
         top.AddView(words,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WrapContent,1f));
-        connection=Label(words,"",12,true);connection.SetTextColor(Mint);
         headline=Label(words,"",25,true);headline.SetTextColor(Color.White);
         art=new ImageView(this);art.SetImageResource(Resources!.GetIdentifier("ima_hero_check","drawable",PackageName));
         var a=new LinearLayout.LayoutParams(Dp(68),Dp(68));a.LeftMargin=Dp(6);top.AddView(art,a);
@@ -384,17 +386,20 @@ public sealed partial class MainActivity:Activity
     }
     void Refresh()
     {
-        if(state.CloseRequested){ShowPages();RefreshClose();return;}
+        if(state.CloseRequested){accountAccessProblem.Visibility=ViewStates.Gone;ShowPages();RefreshClose();return;}
         ConnectionResult d;
         try{d=Device.Read(this);}catch{d=new ConnectionResult{Status="LOCAL_RESULT_INVALID"};}
-        status.Text=d.Connected?"Your private space is connected.":state.AwaitingSetup?"Finish Google's permissions to connect.":state.Status=="READY"?"Ready when you are.":state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?"Google requires a one-time setting. Open the settings below, enable Google Apps Script API, then return.":"Your Google connection needs attention.";
-        if(state.CanRetryRejectedCreate())status.Text=busy?"Refreshing your Google connection…":"Your Google connection needs attention. You can resume when ready.";
-        else if(state.Pending.Length>0)status.Text=busy?"Setting up your private space…":"We could not confirm the setup step. Your progress is saved; no duplicate project will be created. Copy the diagnostics for support.";
-        if(state.AwaitingSetup&&d.Status!="NOT_CONNECTED"&&!d.Connected)status.Text+="\nWe are checking your private space.";
-        homeConnection.Text=activityConnection.Text=d.Connected?"●  Private space verified":"●  Connection needs attention";
+        // Show only an issue in the normal workspace, never a permanent
+        // successful verification badge. Setup phase progress lives above the wizard.
+        bool setupComplete=state.Status=="SETUP_COMPLETE"&&!state.AwaitingSetup&&state.Pending.Length==0;
+        status.Text=busy||setupComplete||state.Status=="READY"?"":state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?"Google requires a one-time setting. Open the settings below, enable Google Apps Script API, then return.":
+            state.CanRetryRejectedCreate()?"Account access needs attention. You can resume when ready.":
+            state.Pending.Length>0?"We could not confirm setup. Your progress is saved. Copy the diagnostics for support.":
+            state.AwaitingSetup?"Continue with Google to finish setup.":"Account access needs attention.";
+        status.Visibility=string.IsNullOrWhiteSpace(status.Text)?ViewStates.Gone:ViewStates.Visible;
+        accountAccessProblem.Visibility=setupComplete&&!d.Connected?ViewStates.Visible:ViewStates.Gone;
         homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Gone;
-        homeHeadline.Text=activityHeadline.Text=d.Connected?"Your private space is ready.":"Check your connection.";
-        connectionDetails.Text=d.Connected?"Your private space was successfully verified.":"Connection needs attention. Verify again before continuing.";
+        homeHeadline.Text=activityHeadline.Text=d.Connected?"Your check-in":"Check-in unavailable";
         foreach(var b in buttons.Values)b.Enabled=!busy;
         buttons["start"].Visibility=state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
         buttons["retrySetup"].Visibility=state.CanRetryRejectedCreate()?ViewStates.Visible:ViewStates.Gone;
@@ -411,13 +416,14 @@ public sealed partial class MainActivity:Activity
             string sync=p.PendingId.Length>0?(p.Halted?"Pending activity needs attention":"Activity waiting to synchronise"):"No activity waiting to synchronise";
             string automatic=o.Running?(access?(o.Gap?"Automatic activity: coverage needs attention":"Automatic activity on"):"Automatic activity: permission missing"):"Automatic activity off";
             homeActivity.Text=activityHeroCopy.Text=p.PendingId.Length>0?sync:
-                d.Connected?"Your check-ins are recorded in your private preview space. No messages can be delivered.":"Verify your private space in Settings.";
+                d.Connected?"Tap I’m here whenever you want to check in.":"Check account access to record new check-ins.";
             if(d.Connected&&p.LastObserved>0&&p.PendingId.Length==0){homeHeadline.Text=activityHeadline.Text="Check-in recorded.";homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Visible;}
             if(p.PendingId.Length>0)homeHeadline.Text=activityHeadline.Text=p.Halted?"Check-in needs attention.":"Check-in waiting to sync.";
-            homeLast.Text=activityLast.Text="Last acknowledged  ·  "+ActivityEngine.Time(p.LastObserved);
-            recentActivity.Text=automatic+"\n"+sync+"\nLast acknowledged: "+ActivityEngine.Time(p.LastObserved);
-            activityStatus.Text=automatic+"\nLatest unlock candidate: "+ActivityEngine.Time(o.LastCandidate)+
-                "\nLast server-acknowledged activity: "+ActivityEngine.Time(p.LastObserved)+"\n"+sync+
+            homeLast.Text=activityLast.Text=p.LastObserved>0?"Last check-in  ·  "+ActivityEngine.Time(p.LastObserved):"No check-ins yet";
+
+            recentActivity.Text=automatic+"\n"+sync+"\nLast recorded check-in: "+ActivityEngine.Time(p.LastObserved);
+            activityStatus.Text=automatic+"\nLatest qualifying unlock: "+ActivityEngine.Time(o.LastCandidate)+
+                "\nLast recorded check-in: "+ActivityEngine.Time(p.LastObserved)+"\n"+sync+
                 (o.Gap?"\nActivity history has a gap. No activity is inferred.":"");
             simulationStatus.Text="Simulated release: "+p.Marker.Replace('_',' ').ToLowerInvariant()+". No real delivery.";
             buttons["manual"].Enabled=!busy&&d.Connected&&p.PendingId.Length==0;
@@ -447,7 +453,7 @@ public sealed partial class MainActivity:Activity
             string token=await Authorize();
             if(retry)
             {
-                progress.Text="Refreshing Google authorisation…";
+                progress.Text="Refreshing account access…";
                 await ClearCachedToken(token);
                 token=await Authorize();
             }
@@ -460,18 +466,18 @@ public sealed partial class MainActivity:Activity
                 state.EnrolCommitment=Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(Convert.ToBase64String(secret))));
                 state.EnrolDeadline=DateTimeOffset.UtcNow.AddHours(2).ToUnixTimeMilliseconds();Save();
             }finally{CryptographicOperations.ZeroMemory(secret);}
-            progress.Text="Creating the private backend…";
+            progress.Text="In My Absence is being set up privately on your Google account.";
             try{await new Provisioner(token,state,Save,s=>progress.Text=s,RefreshGoogleToken).Create();}
             catch(ProbeFailure e) when(!retry&&e.Message=="GOOGLE_HTTP_401"&&state.CanRetryRejectedCreate())
             {
                 // One bounded automatic refresh, ONLY after a definitely rejected first POST.
-                progress.Text="Google rejected the cached authorisation. Refreshing it…";
+                progress.Text="Refreshing account access…";
                 await ClearCachedToken(token);
                 token=await Authorize();
-                progress.Text="Retrying the same private project request…";
+                progress.Text="In My Absence is being set up privately on your Google account.";
                 await new Provisioner(token,state,Save,s=>progress.Text=s,RefreshGoogleToken).Create();
             }
-            progress.Text="Google will now ask you to review the runtime permissions.";open=true;
+            progress.Text="Google will ask you to review the remaining permissions.";open=true;
         }
         catch(ProbeFailure e)
         {
@@ -480,7 +486,7 @@ public sealed partial class MainActivity:Activity
             // subsequent consent/cache-clear step. Never expose tokens.
             if(!safeRetry)state.Status=e.Message;
             progress.Text=safeRetry?"We could not complete your Google connection. Resume when ready.":
-                state.Pending.Length==0?"Your private space could not be connected.":"Your setup progress is saved. Copy the diagnostics for support; do not uninstall.";
+                state.Pending.Length==0?"Account access needs attention.":"Your setup progress is saved. Copy the diagnostics for support; do not uninstall.";
             try{Save();}catch{}
         }
         catch
@@ -496,27 +502,27 @@ public sealed partial class MainActivity:Activity
     async void Finish(bool resume)
     {
         if(busy||state.CloseRequested||!state.DeploymentsVerified||state.Pending.Length>0)return;
-        busy=true;Refresh();progress.Text="Verifying your secure connection…";
+        busy=true;Refresh();progress.Text=state.AwaitingSetup?"Finishing setup…":"Checking account access…";
         try
         {
             if(resume){state.ResumeChecks++;Save();}
             var d=await Device.Complete(this,state);
             for(int attempt=1;!d.Connected&&attempt<RecoveryRules.MaxImmediateAttempts&&RecoveryRules.CanWaitForSetup(d.Status);attempt++)
             {
-                progress.Text="Waiting for your private space to respond…";
+                progress.Text="Just a moment…";
                 await Task.Delay(RecoveryRules.DelayMs(attempt));
                 d=await Device.Complete(this,state);
             }
-            if(d.Connected){state.AwaitingSetup=false;state.Status="SETUP_COMPLETE";Save();progress.Text="Ready. Your private connection is verified.";}
-            else{progress.Text="If you haven't completed Google's permission screen, tap Continue Google setup. Otherwise report the connection status.";}
+            if(d.Connected){state.AwaitingSetup=false;state.Status="SETUP_COMPLETE";Save();progress.Text="";}
+            else{progress.Text=state.AwaitingSetup?"Account access needs attention. If Google is asking for permission, continue there.":"Account access needs attention. Check your Google permissions.";}
         }
-        catch{progress.Text="The connection could not be verified. No setup pass has been recorded.";}
+        catch{progress.Text="Account access could not be checked. Please check your connection.";}
         finally{busy=false;Refresh();}
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-9",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
-            state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-10",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
+            state.SetupUiRevision,state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
             closure=new {state.CloseRequested,state.CloseVersionPending,state.CloseArchiveTarget,state.CloseArchiveVersionKind,state.CloseArchiveManifestMatches,state.CloseArchiveDescriptionMatches,state.CloseArchiveIdentityMatches,state.CloseArchiveSourceVerified,state.CloseArchiveReadbacks,state.CloseServerConfirmed,state.CloseRuntimeAttempted,state.CloseRuntimeRevoked,state.ClosePublicArchived,state.ClosePrivateArchived,state.CloseManagementAttempted,state.CloseManagementRevoked,state.ClosePermissionsOwnerConfirmed,state.CloseCompleted},
@@ -538,7 +544,7 @@ public sealed partial class MainActivity:Activity
     // Clear only the token returned to this app; never log, persist or expose it.
     async Task<string> RefreshGoogleToken(string token)
     {
-        progress.Text="Refreshing your Google connection…";
+        progress.Text="Refreshing account access…";
         await ClearCachedToken(token);
         return await Authorize();
     }
@@ -587,7 +593,7 @@ public sealed partial class MainActivity:Activity
         {
             var intent=Member(auth,"PendingIntent") as PendingIntent ?? throw new ProbeFailure("CONSENT_INTENT_MISSING");
             var completion=new TaskCompletionSource<AuthorizationResult>(); consent=completion;
-            progress.Text="Google needs your permission. Select your approved test account.";
+            progress.Text="Google needs your permission. Select your Google account.";
             StartIntentSenderForResult(intent.IntentSender,ConsentRequest,null,0,0,0);
             auth=await completion.Task;
             state.AuthInteractive++;

@@ -95,4 +95,10 @@ Check(ClosureRules.ArchiveVersionKind(false,2,1,2,0)=="UNVERIFIED","no terminal 
 Check(ClosureRules.ArchiveVersionKind(false,0,1,2,3)=="UNVERIFIED","head/nonversioned deployment refused");
 Check(ClosureRules.CanRecheckArchiveRead("DEPLOYMENT_CONFIG_MISMATCH"),"bounded re-read after config mismatch");
 Check(!ClosureRules.CanRecheckArchiveRead("SOURCE_MISMATCH")&&!ClosureRules.CanRecheckArchiveRead("PROJECT_IDENTITY_MISMATCH"),"never weaken source or project identity checks");
+Check(SetupPresentationRules.AssetName(0)=="SetupLegacy.txt","existing installation exact legacy setup template");
+Check(SetupPresentationRules.AssetName(SetupPresentationRules.CurrentRevision)=="Setup.txt","fresh installation new setup template");
+Check(Refuses(()=>SetupPresentationRules.AssetName(99)),"unrecognized template revision refused");
+Check(SetupPresentationRules.LooksLikeSetupPage("Setting up your private space…"),"legacy rendered setup page not proof of anonymous denial");
+Check(SetupPresentationRules.LooksLikeSetupPage("In My Absence is being set up privately on your Google account."),"new rendered setup page not proof of anonymous denial");
+Check(!SetupPresentationRules.LooksLikeSetupPage("You need access"),"actual access denial does not look like owner setup");
 Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and recovery assertions. No phone evidence yet.");

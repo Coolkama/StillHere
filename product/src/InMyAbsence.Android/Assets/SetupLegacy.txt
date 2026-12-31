@@ -1,0 +1,13 @@
+<!doctype html><html><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:17px system-ui;background:#eef5f0;color:#214638;margin:0;padding:20px}main{max-width:520px;margin:24px auto;background:#fff;border:1px solid #c6dacf;border-radius:16px;padding:24px}h1{font-size:28px}p{line-height:1.5}a{display:block;text-align:center;background:#315e4f;color:white;text-decoration:none;padding:16px;border-radius:10px;font-weight:600;margin-top:22px}a[hidden],p[hidden]{display:none}small{display:block;line-height:1.5;color:#547167}</style></head>
+<body><main><h1>In My Absence</h1><p id="title" role="status">Setting up your private space…</p><p id="message">Please wait while we check your Google permissions and create the small test folder that you approved in the app.</p>
+<a id="back" hidden href="intent://complete/#Intent;scheme=inmyabsence-setup;package=com.coolkama.inmyabsence;end" target="_top">Return to In My Absence</a>
+<p id="fallback" hidden><small>If the button does not open the app, return using your phone's Back button or app switcher. The app will finish checking the connection.</small></p></main>
+<script>
+const el=id=>document.getElementById(id);
+function show(r){
+ if(r.status==='RETURN_TO_APP'){el('title').textContent='Your private space is ready.';el('message').textContent='Return to In My Absence to finish your secure connection.';el('back').hidden=false;el('fallback').hidden=false;}
+ else{el('title').textContent='Setup needs attention.';el('message').textContent=r.status+' — Return to the Android app and report this status. Do not create additional folders manually.';el('back').hidden=false;el('fallback').hidden=false;}
+}
+google.script.run.withSuccessHandler(show).withFailureHandler(()=>show({status:'SETUP_OUTCOME_UNKNOWN'})).finishSetup();
+</script></body></html>
