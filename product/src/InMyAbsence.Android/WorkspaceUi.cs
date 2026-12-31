@@ -40,7 +40,7 @@ public sealed partial class MainActivity
                 "Messages saved on this phone; waiting for Google confirmation.";
             buttons["workspaceEnable"].Visibility=state.PublicRevision==0||!s.Enabled?ViewStates.Visible:ViewStates.Gone;
             buttons["workspaceEnable"].Text=state.WorkspaceUpgradeRequested?"Continue connecting message storage":"Connect message storage";
-            buttons["workspaceSync"].Visibility=state.PublicRevision==1&&s.Enabled?ViewStates.Visible:ViewStates.Gone;
+            buttons["workspaceSync"].Visibility=state.PublicRevision>=1&&s.Enabled?ViewStates.Visible:ViewStates.Gone;
             foreach(var k in new[]{"workspaceEnable","workspaceSync","scheduleStart","scheduleWarn","scheduleGrace","scheduleStatus"})
                 buttons[k].Enabled=!busy&&!state.CloseRequested&&(k.StartsWith("workspace")||(s.Enabled&&s.AckRevision>0));
         }catch{workspaceStatus.Text="Message storage needs attention.";}
@@ -72,7 +72,7 @@ public sealed partial class MainActivity
     }
     async void RunSchedulePreview(string action)
     {
-        if(busy||state.CloseRequested||state.PublicRevision!=1)return;
+        if(busy||state.CloseRequested||state.PublicRevision<1)return;
         busy=true;Refresh();
         try{
             var j=await WorkspaceSync.TestSchedule(this,action);

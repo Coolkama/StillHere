@@ -44,6 +44,11 @@ public static class ActivitySync
         try{return (JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new InvalidOperationException()).CloseRequested;}
         catch{return true;} // Unreadable closure state must never permit activity.
     }
+    public static bool IsDeliveryMigrating(Context c)
+    {
+        try{return (JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new InvalidOperationException()).DeliveryAwaitingConsent;}
+        catch{return true;}
+    }
     public static void ClearClosedHistory(Context c)
     {
         using var e=Prefs(c).Edit()!;
@@ -53,7 +58,7 @@ public static class ActivitySync
     {
         var b=JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new ProbeFailure("LOCAL_BACKEND_INVALID");
         var d=Device.Read(c);
-        if(b.CloseRequested||b.Status!="SETUP_COMPLETE"||b.AwaitingSetup||!b.DeploymentsVerified||b.Pending.Length>0||
+        if(b.CloseRequested||b.DeliveryAwaitingConsent||b.Status!="SETUP_COMPLETE"||b.AwaitingSetup||!b.DeploymentsVerified||b.Pending.Length>0||
             !d.Connected||!d.NegativeTests||!KeyVault.IsDeviceKey(c)||!Transport.IsEndpoint(b.PublicUrl,b.PublicId))
             throw new ProbeFailure("VERIFY_CONNECTION_FIRST");
         return b;
@@ -172,7 +177,7 @@ public static class ActivitySync
         await Gate.WaitAsync();
         try
         {
-            if(IsClosing(c))return true;
+            if(IsClosing(c)||IsDeliveryMigrating(c))return true;
             var s=Read(c);
             if(s.PendingId.Length==0||s.Halted)return true;
             if(s.PendingSource==PreviewRules.Unlock)
@@ -223,3 +228,4 @@ public sealed class PreviewFlushWorker(Context context,WorkerParameters paramete
         catch{return Result.InvokeFailure();}
     }
 }
+

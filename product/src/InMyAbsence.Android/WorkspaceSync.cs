@@ -35,13 +35,17 @@ public static class WorkspaceSync
     static BackendState Backend(Context c)
     {
         var b=JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new ProbeFailure("LOCAL_BACKEND_INVALID");
-        if(b.CloseRequested||b.PublicRevision!=1||b.Status!="SETUP_COMPLETE"||b.Pending.Length>0||!b.DeploymentsVerified||
+        if(b.CloseRequested||b.PublicRevision is not (1 or 2)||b.DeliveryAwaitingConsent||b.Status!="SETUP_COMPLETE"||b.Pending.Length>0||!b.DeploymentsVerified||
            !Device.Read(c).Connected||!KeyVault.IsDeviceKey(c)||!Transport.IsEndpoint(b.PublicUrl,b.PublicId))throw new ProbeFailure("WORKSPACE_ACCOUNT_ACCESS");
         return b;
     }
     public static void Enable(Context c)
     {
         var s=Read(c);s.Enabled=true;s.Status="WAITING";s.Attempts=0;Save(c,s);
+    }
+    public static async Task WaitIdle()
+    {
+        await Gate.WaitAsync();Gate.Release();
     }
     public static async Task FreezeForClose(Context c)
     {
@@ -86,7 +90,7 @@ public static class WorkspaceSync
         WorkspaceSyncState? s=null;
         try
         {
-            if(ActivitySync.IsClosing(c))return true;
+            if(ActivitySync.IsClosing(c)||ActivitySync.IsDeliveryMigrating(c))return true;
             s=Read(c);if(!s.Enabled)return true;
             if(explicitRetry){s.Attempts=0;Save(c,s);}
             if(s.Attempts>=5)return true;

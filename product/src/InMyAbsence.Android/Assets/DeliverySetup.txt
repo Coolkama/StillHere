@@ -1,0 +1,13 @@
+<!doctype html><html><head><base target="_top"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:17px system-ui;background:#eef5f0;color:#214638;margin:0;padding:20px}main{max-width:520px;margin:24px auto;background:#fff;border:1px solid #c6dacf;border-radius:16px;padding:24px}h1{font-size:28px}p{line-height:1.5}a{display:block;text-align:center;background:#315e4f;color:white;text-decoration:none;padding:16px;border-radius:10px;font-weight:600;margin-top:22px}small{display:block;line-height:1.5;color:#547167}</style></head>
+<body><main><h1>In My Absence</h1><p id="title" role="status">Finishing your message connection privately on your Google account.</p><p id="message">Please wait a moment. Nothing is being sent.</p>
+<a id="back" style="display:none" href="intent://complete/#Intent;scheme=inmyabsence-setup;package=com.coolkama.inmyabsence;end" target="_top">Return to In My Absence</a>
+<p id="fallback" style="display:none"><small>If the button does not open the app, use your phone's Back button or app switcher.</small></p></main>
+<script>
+function show(r){
+ document.getElementById('title').textContent=r.status==='RETURN_TO_APP'?'You’re almost done.':'Account access needs attention.';
+ document.getElementById('message').textContent='Return to In My Absence. No emails have been sent.';
+ document.getElementById('back').style.display='block';document.getElementById('fallback').style.display='block';
+}
+google.script.run.withSuccessHandler(show).withFailureHandler(()=>show({status:'UNKNOWN'})).verifyDeliveryAccess();
+</script></body></html>

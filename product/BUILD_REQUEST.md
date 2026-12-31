@@ -17,3 +17,6 @@ Build correction: explicitly construct ReleaseSchedule to avoid target-typed rec
 
 
 31 December 2026 — 0.3.0-preview: versioned in-place workspace deployment upgrade, AES-GCM encrypted Google Drive snapshot and exact signed revision receipts, background synchronisation and reviewed-message server simulation with warning/grace and cancellation. Preserve existing signing, account and old deployment source. No live email, monitoring, or delivery enabled.
+
+
+31 December 2026 — 0.4.0-preview: in-place two-deployment delivery upgrade, actual private encrypted Drive read/decrypt, owner-only explicitly confirmed integrated test email with actual attachment, warning, reminder and simulated grace. Retain signing, local workspace and existing account. No live recipient delivery, activation or monitoring triggers enabled.

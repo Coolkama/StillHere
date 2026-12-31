@@ -1,0 +1,9 @@
+function doGet(){owner_();return HtmlService.createHtmlOutputFromFile('Setup').setTitle('In My Absence — Finish connection');}
+function verifyDeliveryAccess(){
+  try{return locked_(()=>{
+    const p=props_(),email=owner_(),key=p.getProperty(PREFIX+'KEY'),r=snapshot_(p,email);
+    if(!key||!r.approved||!r.paired||!ready_(r))return {status:'ACCOUNT_ACCESS_REQUIRED'};
+    const data=deliveryWorkspace_(p,key,email);
+    return {status:'RETURN_TO_APP',readVerified:true,reviewedCount:data.reviewed.length};
+  });}catch(e){return {status:'ACCOUNT_ACCESS_REQUIRED'};}
+}

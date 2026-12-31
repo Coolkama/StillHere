@@ -149,3 +149,46 @@ now+=1000;eq(unwrap(call('previewActivity',activity(nonce(),now,'MANUAL_PREVIEW'
 eq(unwrap(call('schedulePreview',JSON.stringify({action:'status',tag:tag3}))).phase,'NOT_STARTED');
 reject(call('sendMail'));reject(call('activate'));eq(triggerCount,0);
 console.log('PASS: '+checks+' total protocol assertions including cloud copy, lost receipt, CAS, privacy, checksum, release simulation and cancellation.');
+// Integrated read/decrypt/actual provider-call path. Local node AES-GCM constructs
+// the exact C# envelope; SJCL consumes it. Drive media and MailApp are mocked.
+const delivery=ctx();let media=null,mail=[],failMailAt=0,badMedia=false,fetches=0;
+const dKey=Buffer.from(key,'base64');
+function derived(label){return crypto.createHmac('sha256',dKey).update(label).digest();}
+function encryptWorkspace(env){
+  const plain=Buffer.from(JSON.stringify(env)),iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',derived('IMA workspace encryption v1'),iv);
+  cipher.setAAD(Buffer.from('IMA workspace v1'));const encrypted=Buffer.concat([cipher.update(plain),cipher.final()]);
+  return {bytes:Buffer.concat([iv,cipher.getAuthTag(),encrypted]),tag:crypto.createHmac('sha256',derived('IMA workspace content tag v1')).update(plain).digest('hex')};
+}
+const testEnvelope={Version:1,Preferences:{Schedule:{WarningDays:7,GraceDays:3},WarningEmail:'owner@example.invalid',TimeZoneId:'UTC',ReviewAfterDays:30},
+ Drafts:[{Id:crypto.randomUUID(),Revision:1,CreatedAt:now-1000,UpdatedAt:now-1000,Reviewed:true,
+ Content:{Subject:'Fictional group',Body:'Fictional body',Recipients:[{Name:'Alice',Email:'alice@example.invalid'},{Name:'Bob',Email:'bob@example.invalid'}],
+ CustomSchedule:{WarningDays:10,GraceDays:4},Attachments:[{Id:crypto.randomUUID(),Name:'test.txt',Bytes:Buffer.from('test attachment').toString('base64')}]}}]};
+function setMedia(env,rev){
+ const e=encryptWorkspace(env);media=e.bytes;
+ cloudFile=remoteFile({name:'In My Absence encrypted workspace.ima',mimeType:'application/octet-stream',appProperties:{ImaWorkspace:'1',revision:String(rev),tag:e.tag,digest:crypto.createHash('sha256').update(media).digest('hex')}},{bytes:media});
+ data.set('IMA1_WORKSPACE_ID',fid);data.set('IMA1_WORKSPACE_COMMITTED','YES');return e.tag;
+}
+const currentTag=setMedia(testEnvelope,4);
+delivery.Drive.Files.get=id=>id===fid?cloudFile:oldGet(id);
+delivery.Drive.Files.list=()=>({files:[{id:fid}]});
+delivery.Utilities.newBlob=(bytes,mime,name)=>({bytes:Buffer.from(bytes),mime,name});
+delivery.Utilities.formatDate=cloud.Utilities.formatDate;
+delivery.ScriptApp.getOAuthToken=()=>'mock-google-token';
+delivery.UrlFetchApp={fetch:(url,opts)=>{assert.equal(url,'https://www.googleapis.com/drive/v3/files/'+fid+'?alt=media');assert.equal(opts.followRedirects,false);fetches++;return{getResponseCode:()=>200,getBlob:()=>({getBytes:()=>badMedia?Buffer.alloc(media.length):media})};}};
+delivery.MailApp.sendEmail=m=>{mail.push(m);if(failMailAt===mail.length)throw Error('ambiguous provider outcome');};
+vm.runInContext(prefix+common+'\n'+fs.readFileSync(dir+'PublicDelivery.txt','utf8')+'\n'+fs.readFileSync(dir+'Workspace.txt','utf8')+'\n'+fs.readFileSync(dir+'Schedule.txt','utf8')+'\n'+fs.readFileSync(dir+'Sjcl.txt','utf8')+'\n'+fs.readFileSync(dir+'Delivery.txt','utf8'),delivery);
+const dc=(op,payload='{}')=>delivery.doPost({postData:{contents:JSON.stringify(req(op,payload))}});
+data.set('IMA1_NONCES','{}');
+let ds=unwrap(dc('deliveryStatus'));eq(ds.readVerified,true);eq(ds.reviewedCount,1);eq(ds.testStatus,'NOT_RUN');eq(mail.length,0);
+reject(dc('deliveryTest',JSON.stringify({confirm:'WRONG',tag:currentTag})));eq(mail.length,0);
+badMedia=true;reject(dc('deliveryStatus'));eq(mail.length,0);badMedia=false;
+const testRequest=JSON.stringify({confirm:'SEND_TEST_TO_ACCOUNT_OWNER',tag:currentTag});
+ds=unwrap(dc('deliveryTest',testRequest));eq(ds.testStatus,'TEST_SENT');eq(ds.warningSent,true);eq(ds.reminderSent,true);eq(ds.messageSent,true);eq(mail.length,3);
+eq(mail.every(m=>m.to===email),true);eq(mail[2].subject,'[In My Absence TEST] Fictional group');eq(mail[2].attachments[0].bytes.toString(),'test attachment');
+eq(unwrap(dc('deliveryTest',testRequest)).testStatus,'TEST_SENT');eq(mail.length,3);eq(ds.realDeliveryEnabled,false);
+const tag5=setMedia(testEnvelope,5);failMailAt=4;
+ds=unwrap(dc('deliveryTest',JSON.stringify({confirm:'SEND_TEST_TO_ACCOUNT_OWNER',tag:tag5})));eq(ds.testStatus,'OUTCOME_UNKNOWN');eq(mail.length,4);
+eq(unwrap(dc('deliveryTest',JSON.stringify({confirm:'SEND_TEST_TO_ACCOUNT_OWNER',tag:tag5}))).testStatus,'OUTCOME_UNKNOWN');eq(mail.length,4);
+reject(dc('activateDelivery'));eq(triggerCount,0);
+delivery.deliveryDailyTick({triggerUid:'fictional'});eq(mail.length,4);eq(triggerCount,0);
+console.log('PASS: '+checks+' total protocol assertions including actual encrypted workspace decryption, owner-only test mail and uncertain-send fencing.');
