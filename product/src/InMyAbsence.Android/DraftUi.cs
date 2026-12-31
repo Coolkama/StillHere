@@ -15,6 +15,14 @@ public sealed partial class MainActivity
     Button addRecipientButton=null!;
     readonly List<(LinearLayout Row,EditText Name,EditText Email)> recipientInputs=[];
     bool draftEditorOpen,localDraftStorageReady;
+    ReleasePreferences releasePreferences=ReleasePreferences.Default;
+    readonly List<DraftAttachment> editingAttachments=[];
+    LinearLayout attachmentList=null!,customScheduleFields=null!;
+    CheckBox customSchedule=null!;
+    EditText messageWarning=null!,messageGrace=null!;
+    Button chooseAttachment=null!;
+    int editorGeneration;
+    bool pickerPending;
     int localDraftCount;
     LocalDraft? editingDraft;
 
@@ -39,19 +47,21 @@ public sealed partial class MainActivity
 
     void RenderDraftList(IReadOnlyList<LocalDraft>? supplied=null)
     {
-        draftEditorOpen=false;editingDraft=null;recipientInputs.Clear();
+        draftEditorOpen=false;editingDraft=null;recipientInputs.Clear();editingAttachments.Clear();editorGeneration++;pickerPending=false;
         draftEditor.RemoveAllViews();draftEditor.Visibility=ViewStates.Gone;
         draftList.RemoveAllViews();draftList.Visibility=ViewStates.Visible;
         Heading(draftList,"","Messages","Write to an individual or a group, and choose what to share.");
         try
         {
             var records=supplied??LocalDraftStore.Read(this);
+            releasePreferences=LocalDraftStore.Preferences(this);
             localDraftStorageReady=true;localDraftCount=records.Count;
             UpdateHomeDrafts(records);
+            UpdateReleaseSummary(records);
             var create=DraftButton(draftList,"＋  New message",()=>OpenDraft(null),true);
             create.Enabled=records.Count<DraftRules.MaxDrafts;
             if(!create.Enabled)MutedLabel(draftList,"The preview limit of 20 drafts has been reached.",12);
-            var filter=Badge("All drafts  ·  "+records.Count,Mint,Ink);
+            var filter=Badge("All messages  ·  "+records.Count+"  ·  "+records.Count(x=>x.Reviewed)+" reviewed",Mint,Ink);
             var filterWidth=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent,ViewGroup.LayoutParams.WrapContent);filterWidth.BottomMargin=Dp(6);
             draftList.AddView(filter,filterWidth);
             var search=new EditText(this){Hint="Search messages",TextSize=14};
@@ -63,7 +73,7 @@ public sealed partial class MainActivity
             search.TextChanged+=(_,_)=>RenderDraftResults(records,search.Text??"");
             var notice=Card(draftList);notice.Background=Rounded(Warm,Warm,12);
             var noticeLabel=Label(notice,"Fictional test details only",13,true);noticeLabel.SetTextColor(Amber);
-            var note=Label(notice,"Drafts are encrypted on this phone. Nothing is uploaded or sent. Removing the app may lose these drafts.",12);note.SetTextColor(Amber);
+            var note=Label(notice,"Messages and selected files are encrypted on this phone. Nothing is uploaded or sent. Uninstalling removes access to this local copy.",12);note.SetTextColor(Amber);
         }
         catch
         {
@@ -102,7 +112,7 @@ public sealed partial class MainActivity
         var title=Label(summary,DraftTitle(record),16,true);title.SetMaxLines(2);title.SetPadding(0,0,0,Dp(2));
         var who=MutedLabel(summary,DraftRecipients(record),12);who.SetPadding(0,0,0,0);
         row.AddView(summary,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WrapContent,1f));
-        row.AddView(Badge("Draft",Sage,Muted));
+        row.AddView(Badge(record.Reviewed?"Reviewed":"Draft",record.Reviewed?Mint:Sage,record.Reviewed?Ink:Muted));
         parent.AddView(row);
     }
     void RenderDraftResults(IReadOnlyList<LocalDraft> records,string query)
@@ -121,8 +131,13 @@ public sealed partial class MainActivity
             if(!string.IsNullOrWhiteSpace(body)){
                 var excerpt=MutedLabel(card,body.Length>180?body[..180]+"…":body,13);excerpt.SetMaxLines(3);excerpt.SetPadding(0,Dp(10),0,Dp(6));
             }
+            var schedule=ReleasePreparation.ScheduleFor(record.Content,releasePreferences);
+            MutedLabel(card,ScheduleText(schedule)+(record.Content.CustomSchedule is null?" · Default":" · Custom"),12);
+            if(record.Content.Attachments?.Count>0)MutedLabel(card,record.Content.Attachments.Count+" attachment(s)",12);
+            if(ReleasePreparation.ReviewDue(record,releasePreferences,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+                Label(card,"Time to review this message",12,true).SetTextColor(Amber);
             var saved=MutedLabel(card,"Saved "+ActivityEngine.Time(record.UpdatedAt),12);saved.SetPadding(0,Dp(8),0,Dp(7));
-            DraftButton(card,"Edit draft",()=>OpenDraft(record));
+            DraftButton(card,"View or edit",()=>OpenDraft(record));
         }
     }
 
@@ -146,7 +161,8 @@ public sealed partial class MainActivity
     void OpenDraft(LocalDraft? existing)
     {
         if(!localDraftStorageReady)return;
-        editingDraft=existing;draftEditorOpen=true;recipientInputs.Clear();
+        editingDraft=existing;draftEditorOpen=true;recipientInputs.Clear();editingAttachments.Clear();editorGeneration++;pickerPending=false;
+        editingAttachments.AddRange(existing?.Content.Attachments??[]);
         draftEditor.RemoveAllViews();draftList.Visibility=ViewStates.Gone;draftEditor.Visibility=ViewStates.Visible;
         Heading(draftEditor,"Your messages",existing is null?"New message":"Edit message","Your draft stays on this phone.");
         var form=Card(draftEditor);
@@ -161,8 +177,24 @@ public sealed partial class MainActivity
         if(recipientInputs.Count==0)AddRecipientRow("","");
         UpdateRecipientControls();
         draftBody=DraftField(form,"Message",existing?.Content.Body??"",true);
+        Label(form,"Attachments",18,true);
+        attachmentList=Page(form);
+        chooseAttachment=DraftButton(form,"Choose a file",PickAttachment);
+        MutedLabel(form,"Test files only · up to 4 files, 512 KiB each; 2 MiB across all messages.",12);
+        RenderAttachments();
+        Label(form,"Release schedule",18,true);
+        MutedLabel(form,"Your default: "+ScheduleText(releasePreferences.Schedule),13);
+        customSchedule=new CheckBox(this){Text="Choose a different schedule for this message",Checked=existing?.Content.CustomSchedule is not null};
+        customSchedule.SetTextColor(Ink);form.AddView(customSchedule);
+        customScheduleFields=Page(form);
+        var schedule=existing?.Content.CustomSchedule??releasePreferences.Schedule;
+        messageWarning=NumberField(customScheduleFields,"Warning after (days)",schedule.WarningDays);
+        messageGrace=NumberField(customScheduleFields,"Grace period (days)",schedule.GraceDays);
+        customScheduleFields.Visibility=customSchedule.Checked?ViewStates.Visible:ViewStates.Gone;
+        customSchedule.CheckedChange+=(_,_)=>customScheduleFields.Visibility=customSchedule.Checked?ViewStates.Visible:ViewStates.Gone;
         draftError=Label(form,"",14,true);draftError.SetTextColor(Color.ParseColor("#8A442D"));
-        DraftButton(form,"Save draft",SaveEditedDraft,true);
+        DraftButton(form,"Save as draft",()=>SaveEditedDraft(false),true);
+        DraftButton(form,"Review message",()=>SaveEditedDraft(true));
         DraftButton(form,"Cancel",()=>Confirm("Discard unsaved edits?","Only changes saved to the local draft will be retained.",()=>{RenderDraftList();contentScroll.ScrollTo(0,0);}));
         if(existing is not null)
             DraftButton(form,"Delete draft",()=>Confirm("Delete this draft?","The saved local draft will be removed from the active list. No Google files or messages will be changed.",()=>DeleteDraft(existing)));
@@ -176,6 +208,7 @@ public sealed partial class MainActivity
         var n=DraftField(row,"Name (optional)",name);
         var e=DraftField(row,"Email address",email,email:true);
         recipientInputs.Add((row,n,e));
+        DraftButton(row,"Choose from contacts",()=>PickContact(row));
         DraftButton(row,"Remove recipient",()=>{
             recipientInputs.RemoveAll(x=>ReferenceEquals(x.Row,row));
             recipientContainer.RemoveView(row);UpdateRecipientControls();
@@ -189,20 +222,48 @@ public sealed partial class MainActivity
         addRecipientButton.Text=recipientInputs.Count==0?"Add recipient":"Add another recipient";
         groupNotice.Text=recipientInputs.Count>1?"A shared group would use visible To addresses. Everyone in the group could see the other recipients.":"An individual draft is for one recipient. You can also save an unfinished draft without a recipient.";
     }
-    void SaveEditedDraft()
+    DraftContent EditorContent()
     {
-        if(!draftEditorOpen||!localDraftStorageReady)return;
+        var values=recipientInputs.Select(x=>new DraftRecipient(x.Name.Text??"",x.Email.Text??""));
+        ReleaseSchedule? schedule=customSchedule.Checked?new ReleaseSchedule(ParseNumber(messageWarning),ParseNumber(messageGrace)):null;
+        return DraftRules.Normalize(draftSubject.Text??"",draftBody.Text??"",values,schedule,editingAttachments);
+    }
+    void SaveEditedDraft(bool review)
+    {
+        if(!draftEditorOpen||!localDraftStorageReady||pickerPending||state.CloseRequested)return;
         try
         {
-            var values=recipientInputs.Select(x=>new DraftRecipient(x.Name.Text??"",x.Email.Text??""));
-            var content=DraftRules.Normalize(draftSubject.Text??"",draftBody.Text??"",values);
-            var records=LocalDraftStore.Save(this,editingDraft?.Id??Guid.Empty,editingDraft?.Revision??0,content);
-            RenderDraftList(records);contentScroll.ScrollTo(0,0);
-            Toast.MakeText(this,"Draft saved on this phone",ToastLength.Short)!.Show();
+            var content=EditorContent();
+            if(!review){PersistEditedDraft(content,false,null);return;}
+            var prefs=LocalDraftStore.Preferences(this);
+            ReleasePreparation.ValidateReady(content,prefs);
+            var schedule=ReleasePreparation.ScheduleFor(content,prefs);
+            var recipients=string.Join("\n",content.Recipients.Select(r=>string.IsNullOrEmpty(r.Name)?r.Email:r.Name+" <"+r.Email+">"));
+            var visibility=content.Recipients.Count>1?"One shared email. Every recipient will see all of these To addresses and may reply to all.":"One individual email.";
+            var reviewText=visibility+"\n\nTo:\n"+recipients+"\n\nSubject: "+content.Subject+"\n"+ScheduleText(schedule)+"\nWarning to: "+prefs.WarningEmail+
+                "\nTime zone: "+prefs.TimeZoneId+"\nAttachments: "+(content.Attachments?.Count??0)+"\n\nThis marks your local message reviewed. Delivery remains disabled.";
+            var generation=editorGeneration;
+            new Android.App.AlertDialog.Builder(this)!.SetTitle("Review your message")!.SetMessage(reviewText)!
+                .SetNegativeButton("Back",(_,_)=>{})!.SetPositiveButton("Mark reviewed",(_,_)=>{
+                    if(generation==editorGeneration&&draftEditorOpen&&!state.CloseRequested)
+                        PersistEditedDraft(content,true,prefs);
+                })!.Show();
         }
         catch(ArgumentException e){draftError.Text=e.Message;}
         catch(InvalidOperationException e){draftError.Text=e.Message;}
         catch{draftError.Text="The draft could not be saved. Keep this installation; no draft has been deliberately reset.";}
+    }
+    void PersistEditedDraft(DraftContent content,bool reviewed,ReleasePreferences? prefs)
+    {
+        try
+        {
+            var records=LocalDraftStore.Save(this,editingDraft?.Id??Guid.Empty,editingDraft?.Revision??0,content,reviewed,prefs);
+            RenderDraftList(records);contentScroll.ScrollTo(0,0);
+            Toast.MakeText(this,reviewed?"Message reviewed · delivery off":"Draft saved on this phone",ToastLength.Short)!.Show();
+        }
+        catch(ArgumentException e){draftError.Text=e.Message;}
+        catch(InvalidOperationException e){draftError.Text=e.Message;}
+        catch{draftError.Text="The message could not be saved. Your existing data has not been deliberately reset.";}
     }
     void DeleteDraft(LocalDraft record)
     {
@@ -215,3 +276,4 @@ public sealed partial class MainActivity
         catch{draftError.Text="The draft could not be removed. Reopen it before retrying.";}
     }
 }
+

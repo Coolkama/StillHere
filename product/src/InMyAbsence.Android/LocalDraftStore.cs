@@ -14,12 +14,13 @@ public static class LocalDraftStore
 {
     const string Alias="ima_local_drafts_wrap_v1";
     const string Record="ciphertext_v1";
-    const int MaxPackedBytes=2_000_000;
+    const int MaxPackedBytes=6_000_000;
     static readonly object Gate=new();
     public sealed class Envelope
     {
         public int Version {get;set;}
         public List<LocalDraft> Drafts {get;set;}=[];
+        public ReleasePreferences? Preferences {get;set;}
     }
     static ISharedPreferences Prefs(Context c)=>c.GetSharedPreferences("ima_local_drafts",FileCreationMode.Private)!;
     static KeyStore Store()
@@ -38,9 +39,23 @@ public static class LocalDraftStore
     }
     public static List<LocalDraft> Read(Context c)
     {
-        lock(Gate)return ReadCore(c);
+        lock(Gate)return ReadCore(c).Drafts;
     }
-    static List<LocalDraft> ReadCore(Context c)
+    public static ReleasePreferences Preferences(Context c)
+    {
+        lock(Gate)return ReadCore(c).Preferences??ReleasePreferences.Default;
+    }
+    public static List<LocalDraft> SavePreferences(Context c,ReleasePreferences preferences)
+    {
+        lock(Gate)
+        {
+            var old=ReadCore(c);
+            var records=ReleasePreparation.ChangePreferences(old.Drafts,old.Preferences??ReleasePreferences.Default,preferences);
+            WriteCore(c,records,preferences);
+            return ReadCore(c).Drafts;
+        }
+    }
+    static Envelope ReadCore(Context c)
     {
         using var ks=Store();
         var prefs=Prefs(c);
@@ -48,7 +63,7 @@ public static class LocalDraftStore
         if(packedText is null)
         {
             if(ks.ContainsAlias(Alias))throw new ProbeFailure("LOCAL_DRAFT_RECORD_MISSING");
-            return [];
+            return new Envelope{Version=1};
         }
         if(!ks.ContainsAlias(Alias)||packedText.Length>MaxPackedBytes*2)
             throw new ProbeFailure("LOCAL_DRAFT_STORAGE_INVALID");
@@ -64,14 +79,18 @@ public static class LocalDraftStore
             var envelope=JsonSerializer.Deserialize<Envelope>(plain)??throw new ProbeFailure("LOCAL_DRAFT_STORAGE_INVALID");
             if(envelope.Version!=1)throw new ProbeFailure("LOCAL_DRAFT_STORAGE_VERSION");
             DraftRules.ValidateStore(envelope.Drafts);
-            return envelope.Drafts;
+            var preferences=envelope.Preferences??ReleasePreferences.Default;
+            preferences.Validate();
+            foreach(var d in envelope.Drafts.Where(d=>d.Reviewed))
+                ReleasePreparation.ValidateReady(d.Content,preferences);
+            return envelope;
         }
         finally{CryptographicOperations.ZeroMemory(plain);}
     }
-    static void WriteCore(Context c,List<LocalDraft> records)
+    static void WriteCore(Context c,List<LocalDraft> records,ReleasePreferences preferences)
     {
-        DraftRules.ValidateStore(records);
-        byte[] plain=JsonSerializer.SerializeToUtf8Bytes(new Envelope{Version=1,Drafts=records});
+        DraftRules.ValidateStore(records);preferences.Validate();
+        byte[] plain=JsonSerializer.SerializeToUtf8Bytes(new Envelope{Version=1,Drafts=records,Preferences=preferences});
         try
         {
             if(plain.Length>MaxPackedBytes-28)throw new InvalidOperationException("The local preview storage limit has been reached.");
@@ -96,22 +115,26 @@ public static class LocalDraftStore
         }
         finally{CryptographicOperations.ZeroMemory(plain);}
     }
-    public static List<LocalDraft> Save(Context c,Guid id,int revision,DraftContent content)
+    public static List<LocalDraft> Save(Context c,Guid id,int revision,DraftContent content,bool reviewed=false,ReleasePreferences? expectedPreferences=null)
     {
         lock(Gate)
         {
-            var records=DraftRules.Save(ReadCore(c),id,revision,content,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-            WriteCore(c,records);
-            return ReadCore(c);
+            var old=ReadCore(c);var preferences=old.Preferences??ReleasePreferences.Default;
+            if(reviewed&&preferences!=expectedPreferences)throw new InvalidOperationException("Your settings changed. Review the message again.");
+            var records=DraftRules.Save(old.Drafts,id,revision,content,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),reviewed,preferences);
+            WriteCore(c,records,preferences);
+            return ReadCore(c).Drafts;
         }
     }
     public static List<LocalDraft> Delete(Context c,Guid id,int revision)
     {
         lock(Gate)
         {
-            var records=DraftRules.Delete(ReadCore(c),id,revision);
-            WriteCore(c,records);
-            return ReadCore(c);
+            var old=ReadCore(c);
+            var records=DraftRules.Delete(old.Drafts,id,revision);
+            WriteCore(c,records,old.Preferences??ReleasePreferences.Default);
+            return ReadCore(c).Drafts;
         }
     }
 }
+

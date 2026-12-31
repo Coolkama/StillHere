@@ -61,6 +61,42 @@ Check(edited.Single(x=>x.Id==first.Id).Revision==2&&edited.Single(x=>x.Id==secon
 Check(Refuses(()=>DraftRules.Save(edited,first.Id,1,individual,now+3)),"stale update refused");
 Check(Refuses(()=>DraftRules.Delete(edited,first.Id,1)),"stale delete refused");
 Check(DraftRules.Delete(edited,first.Id,2).Single()==second,"delete removes only selected record");
+// Preparation model, backward compatible with v1 encrypted local envelopes.
+var legacy=System.Text.Json.JsonSerializer.Deserialize<LocalDraft>("{\"Id\":\"00000000-0000-0000-0000-000000000001\",\"Revision\":1,\"CreatedAt\":1,\"UpdatedAt\":1,\"Content\":{\"Subject\":\"Old\",\"Body\":\"Legacy\",\"Recipients\":[]}}")!;
+DraftRules.ValidateStore([legacy]);
+Check(!legacy.Reviewed&&legacy.Content.CustomSchedule is null&&legacy.Content.Attachments is null,"old encrypted draft schema remains readable");
+var prefs=new ReleasePreferences(new(7,3),"owner@example.invalid","UTC",30);
+prefs.Validate();
+var file=new DraftAttachment(Guid.NewGuid(),"fixture.txt",[1,2,3,4]);
+var withFile=DraftRules.Normalize("Group","Example",[new("Alice","alice@example.invalid"),new("Bob","bob@example.invalid")],new(10,4),[file]);
+Check(ReleasePreparation.ScheduleFor(withFile,prefs)==new ReleaseSchedule(10,4),"independent custom schedule");
+Check(ReleasePreparation.ScheduleFor(individual,prefs)==prefs.Schedule,"default schedule inherited");
+Check(Refuses(()=>DraftRules.Normalize("Invalid","x",[],new(0,3))),"reject invalid policy");
+Check(Refuses(()=>DraftRules.Normalize("Invalid","x",[],null,[file with{Name="../escape"}])),"reject file traversal names");
+Check(Refuses(()=>DraftRules.Normalize("Invalid","x",[],null,[file with{Bytes=new byte[DraftRules.MaxAttachmentBytes+1]}])),"reject oversized attachment");
+Check(Refuses(()=>DraftRules.Normalize("Invalid","x",[],null,[file,file])),"reject duplicate file identities");
+Check(Refuses(()=>DraftRules.Save([],Guid.Empty,0,withFile,now,true,ReleasePreferences.Default)),"review requires warning email");
+Check(Refuses(()=>DraftRules.Save([],Guid.Empty,0,DraftRules.Normalize("Incomplete","",[]),now,true,prefs)),"review requires complete message");
+var ready=DraftRules.Save([],Guid.Empty,0,withFile,now,true,prefs);
+Check(ready.Single().Reviewed&&ready.Single().Content.Attachments!.Single().Bytes.SequenceEqual(file.Bytes),"reviewed group content and actual attachment bytes saved");
+var roundTrip=System.Text.Json.JsonSerializer.Deserialize<List<LocalDraft>>(System.Text.Json.JsonSerializer.Serialize(ready))!;
+DraftRules.ValidateStore(roundTrip);
+Check(roundTrip.Single().Reviewed&&roundTrip.Single().Content.Attachments!.Single().Bytes.SequenceEqual(file.Bytes),"attachment and policy survive JSON roundtrip");
+var editReady=DraftRules.Save(ready,ready[0].Id,1,withFile,now+1);
+Check(!editReady.Single().Reviewed&&editReady.Single().Revision==2,"ordinary edit invalidates review");
+var mixed=DraftRules.Save(ready,Guid.Empty,0,individual,now,true,prefs);
+var newDefaults=ReleasePreparation.ChangePreferences(mixed,prefs,prefs with{Schedule=new(14,7)});
+Check(newDefaults.Single(x=>x.Id==ready[0].Id).Reviewed&&!newDefaults.Single(x=>x.Id!=ready[0].Id).Reviewed,"default changes invalidate only inherited reviews");
+Check(ReleasePreparation.ChangePreferences(mixed,prefs,prefs with{WarningEmail="other@example.invalid"}).All(x=>!x.Reviewed),"warning recipient changes invalidate all reviews");
+Check(ReleasePreparation.ChangePreferences(mixed,prefs,prefs with{TimeZoneId="Europe/London"}).All(x=>!x.Reviewed),"zone changes invalidate all reviews");
+Check(ReleasePreparation.ChangePreferences(mixed,prefs,prefs with{ReviewAfterDays=10}).All(x=>x.Reviewed),"reminder change does not affect reviews");
+Check(!ReleasePreparation.ReviewDue(ready[0],prefs,now+30*86400000L-1)&&ReleasePreparation.ReviewDue(ready[0],prefs,now+30*86400000L),"review reminder boundary");
+Check(!ReleasePreparation.ReviewDue(ready[0],prefs with{ReviewAfterDays=0},now+31*86400000L),"reminders can be disabled");
+Check(Refuses(()=> (prefs with{WarningEmail="invalid"}).Validate()),"invalid warning destination refused");
+Check(Refuses(()=> (prefs with{TimeZoneId="Not/A/Zone"}).Validate()),"invalid zone refused");
+var large=DraftRules.Normalize("Large","x",[],null,Enumerable.Range(0,4).Select(i=>new DraftAttachment(Guid.NewGuid(),"test"+i,new byte[DraftRules.MaxAttachmentBytes])));
+var full=DraftRules.Save([],Guid.Empty,0,large,now);
+Check(Refuses(()=>DraftRules.Save(full,Guid.Empty,0,withFile,now)),"aggregate attachment cap enforced before save");
 // Only the definitive unauthorized first project POST can be retried.
 const string setupTitle="In-My-Absence-Preview-012345abcdef";
 Check(SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT",setupTitle,false,false),"definite first-create HTTP 401 recoverable");
@@ -102,3 +138,4 @@ Check(SetupPresentationRules.LooksLikeSetupPage("Setting up your private spaceâ€
 Check(SetupPresentationRules.LooksLikeSetupPage("In My Absence is being set up privately on your Google account."),"new rendered setup page not proof of anonymous denial");
 Check(!SetupPresentationRules.LooksLikeSetupPage("You need access"),"actual access denial does not look like owner setup");
 Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and recovery assertions. No phone evidence yet.");
+

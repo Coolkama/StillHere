@@ -9,3 +9,6 @@ Build correction: use Google Identity's static builder factory, as with the veri
 31 December 2026 — 0.1.8-preview: recover deployment retirement after confirmed signed closure; verify recorded deployment identity, exact immutable original or terminal source, access and URL before deletion, ignore mutable description only in terminal archival, poll retirement, and emit redacted field-level diagnostics. Stable signing and disabled real delivery/monitoring retained.
 
 31 December 2026 — 0.1.9-preview: user-requested plain Google account setup wording, no repetitive healthy-account verification status, exception-only account access warning, accurate setup progress, and versioned setup HTML source proof for existing installations. No functional delivery/monitoring or signing changes.
+
+
+31 December 2026 — 0.2.0-preview: integrated native message preparation, selected contact email, encrypted test attachments, independent/default release schedules, explicit shared To review and review reminders. Preserve previous drafts, signer, backend immutable source, and disabled real monitoring/delivery.

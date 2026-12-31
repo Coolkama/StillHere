@@ -3,15 +3,18 @@ using System.Net.Mail;
 namespace InMyAbsence.Core;
 
 public sealed record DraftRecipient(string Name,string Email);
-public sealed record DraftContent(string Subject,string Body,List<DraftRecipient> Recipients);
-public sealed record LocalDraft(Guid Id,int Revision,long CreatedAt,long UpdatedAt,DraftContent Content);
+public sealed record DraftAttachment(Guid Id,string Name,byte[] Bytes);
+public sealed record DraftContent(string Subject,string Body,List<DraftRecipient> Recipients,
+    ReleaseSchedule? CustomSchedule=null,List<DraftAttachment>? Attachments=null);
+public sealed record LocalDraft(Guid Id,int Revision,long CreatedAt,long UpdatedAt,DraftContent Content,bool Reviewed=false);
 
-// Local development drafts only. This model contains no release or delivery state.
+// Local preparation only. Reviewed is not activation or server release state.
 public static class DraftRules
 {
+    public const int MaxAttachments=4,MaxAttachmentBytes=512*1024,MaxTotalAttachmentBytes=2*1024*1024;
     public const int MaxDrafts=20, MaxRecipients=12, MaxSubject=200, MaxBody=12_000, MaxName=100, MaxEmail=254;
 
-    public static DraftContent Normalize(string subject,string body,IEnumerable<DraftRecipient> recipients)
+    public static DraftContent Normalize(string subject,string body,IEnumerable<DraftRecipient> recipients,ReleaseSchedule? customSchedule=null,IEnumerable<DraftAttachment>? attachments=null)
     {
         if(subject is null||body is null||recipients is null)throw new ArgumentException("Draft fields are missing.");
         subject=subject.Trim();
@@ -36,7 +39,13 @@ public static class DraftRules
         }
         if(subject.Length==0&&string.IsNullOrWhiteSpace(body)&&list.Count==0)
             throw new ArgumentException("Enter a subject, message or recipient before saving.");
-        return new(subject,body,list);
+        customSchedule?.Validate();
+        var files=attachments?.ToList()??[];
+        if(files.Count>MaxAttachments||files.Any(f=>f is null||f.Id==Guid.Empty||string.IsNullOrWhiteSpace(f.Name)||f.Name.Length>200||
+            f.Name.Any(char.IsControl)||f.Name.Contains('/')||f.Name.Contains('\\')||f.Bytes is null||f.Bytes.Length==0||f.Bytes.Length>MaxAttachmentBytes)||
+            files.Select(f=>f.Id).Distinct().Count()!=files.Count)
+            throw new ArgumentException("Choose up to four files, each no larger than 512 KiB.");
+        return new(subject,body,list,customSchedule,files);
     }
     public static void ValidateStore(IReadOnlyList<LocalDraft> records)
     {
@@ -46,20 +55,25 @@ public static class DraftRules
         {
             if(record is null||record.Id==Guid.Empty||record.Revision<1||record.CreatedAt<=0||record.UpdatedAt<=0||!ids.Add(record.Id)||record.Content is null)
                 throw new InvalidOperationException("Draft store needs attention.");
-            Normalize(record.Content.Subject,record.Content.Body,record.Content.Recipients);
+            Normalize(record.Content.Subject,record.Content.Body,record.Content.Recipients,record.Content.CustomSchedule,record.Content.Attachments);
+            if(record.Reviewed&&(record.Content.Recipients.Count==0||string.IsNullOrWhiteSpace(record.Content.Subject)||string.IsNullOrWhiteSpace(record.Content.Body)))
+                throw new InvalidOperationException("A reviewed message is incomplete.");
         }
+        if(records.Sum(r=>(long)(r.Content.Attachments?.Sum(f=>f.Bytes.Length)??0))>MaxTotalAttachmentBytes)
+            throw new InvalidOperationException("The preview attachment storage limit of 2 MiB has been reached.");
     }
-    public static List<LocalDraft> Save(IReadOnlyList<LocalDraft> records,Guid id,int expectedRevision,DraftContent content,long now)
+    public static List<LocalDraft> Save(IReadOnlyList<LocalDraft> records,Guid id,int expectedRevision,DraftContent content,long now,bool reviewed=false,ReleasePreferences? preferences=null)
     {
         ValidateStore(records);
         if(now<=0)throw new ArgumentException("Device time needs attention.");
-        var normalized=Normalize(content.Subject,content.Body,content.Recipients);
+        var normalized=Normalize(content.Subject,content.Body,content.Recipients,content.CustomSchedule,content.Attachments);
+        if(reviewed)ReleasePreparation.ValidateReady(normalized,preferences??throw new ArgumentException("Review settings first."));
         var result=records.ToList();
         if(id==Guid.Empty)
         {
             if(expectedRevision!=0)throw new InvalidOperationException("Draft revision is invalid.");
             if(result.Count>=MaxDrafts)throw new InvalidOperationException("This preview supports up to 20 saved drafts.");
-            result.Add(new(Guid.NewGuid(),1,now,now,normalized));
+            result.Add(new(Guid.NewGuid(),1,now,now,normalized,reviewed));
         }
         else
         {
@@ -67,9 +81,9 @@ public static class DraftRules
             if(index<0||result[index].Revision!=expectedRevision||expectedRevision==int.MaxValue)
                 throw new InvalidOperationException("This draft has changed. Close the editor and reopen the saved draft.");
             var old=result[index];
-            result[index]=new(id,expectedRevision+1,old.CreatedAt,now,normalized);
+            result[index]=new(id,expectedRevision+1,old.CreatedAt,now,normalized,reviewed);
         }
-        return result;
+        ValidateStore(result);return result;
     }
     public static List<LocalDraft> Delete(IReadOnlyList<LocalDraft> records,Guid id,int expectedRevision)
     {
@@ -82,3 +96,4 @@ public static class DraftRules
         return result;
     }
 }
+

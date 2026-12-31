@@ -138,7 +138,8 @@ public sealed partial class MainActivity:Activity
         BuildHero(homePage,"manual",out homeHeadline,out homeActivity,out homeLast,out homeHeroArt);
         var schedule=Card(homePage);
         Label(schedule,"Your release schedule",18,true);
-        MutedLabel(schedule,"No release schedule is active. Delivery is disabled in this preview.",13);
+        scheduleSummary=MutedLabel(schedule,"Delivery is disabled in this preview.",13);
+        DraftButton(schedule,"Release settings",()=>Navigate("settings"));
         var stats=new LinearLayout(this){Orientation=Orientation.Horizontal};
         var counts=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent);counts.TopMargin=Dp(12);
         homePage.AddView(stats,counts);
@@ -173,16 +174,17 @@ public sealed partial class MainActivity:Activity
 
         settingsPage=Page(layout);
         Heading(settingsPage,"","Settings","Your preferences.");
+        BuildReleasePreferences(settingsPage);
         var privacy=Card(settingsPage);
         Label(privacy,"Privacy & control",18,true);
-        Label(privacy,"In My Absence is set up on your own Google account. Test message drafts stay encrypted on this phone. Real monitoring and delivery remain disabled.",15);
+        Label(privacy,"In My Absence is set up on your own Google account. Test messages, attachments and release settings stay encrypted on this phone. Real monitoring and delivery remain disabled.",15);
         var diagnostic=Card(settingsPage);
         Label(diagnostic,"Preview & support",18,true);
         simulationStatus=Label(diagnostic,"",15);
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"verify","Check account access",()=>Finish(false));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        MutedLabel(diagnostic,"Version 0.1.9-preview",12);
+        MutedLabel(diagnostic,"Version 0.2.0-preview",12);
 
         var closeCard=Card(settingsPage);
         Label(closeCard,"Close your service",18,true);
@@ -521,7 +523,7 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-10",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-11",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
             state.SetupUiRevision,state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
@@ -610,6 +612,7 @@ public sealed partial class MainActivity:Activity
     protected override void OnActivityResult(int requestCode,Result resultCode,Intent? data)
     {
         base.OnActivityResult(requestCode,resultCode,data);
+        if(requestCode==ContactRequest||requestCode==AttachmentRequest){HandleEditorResult(requestCode,resultCode,data);return;}
         if(requestCode!=ConsentRequest||consent is null)return;
         var completion=consent;consent=null;
         try
@@ -634,3 +637,4 @@ public sealed partial class MainActivity:Activity
         public void OnCanceled()=>Result.TrySetException(new ProbeFailure("AUTH_CANCELLED"));
     }
 }
+
