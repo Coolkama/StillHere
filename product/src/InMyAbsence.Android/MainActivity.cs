@@ -528,7 +528,9 @@ public sealed partial class MainActivity:Activity
     {
         try
         {
-            var builder=new ClearTokenRequest.Builder();
+            var factory=typeof(ClearTokenRequest).GetMethods(BindingFlags.Public|BindingFlags.Static)
+                .Single(m=>m.ReturnType==typeof(ClearTokenRequest.Builder)&&m.GetParameters().Length==0);
+            var builder=(ClearTokenRequest.Builder)factory.Invoke(null,null)!;
             builder.SetToken(token);
             var listener=new VoidListener();
             var task=Identity.GetAuthorizationClient(this).ClearToken(builder.Build());
