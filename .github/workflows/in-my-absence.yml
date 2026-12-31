@@ -3,13 +3,7 @@ on:
   push:
     branches: [product/in-my-absence]
     paths: ['product/BUILD_REQUEST.md']
-  workflow_dispatch:
-    inputs:
-      signed:
-        description: 'Create a draft APK with the permanent owner signing key (never a temporary key)'
-        type: boolean
-        required: true
-        default: false
+  workflow_dispatch: {}
 permissions:
   contents: read
 concurrency:
@@ -17,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'Coolkama/StillHere' && github.event.repository.private == false && github.ref == 'refs/heads/product/in-my-absence'
+    if: github.repository == 'Coolkama/StillHere' && github.event.repository.private == false && github.ref == 'refs/heads/product/in-my-absence' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -57,7 +51,6 @@ jobs:
           grep -q 'android.permission.PACKAGE_USAGE_STATS' "$RUNNER_TEMP/ima-permissions.txt"
           if grep -Eq 'android.permission.(READ_CONTACTS|SEND_SMS|RECORD_AUDIO|ACCESS_FINE_LOCATION)' "$RUNNER_TEMP/ima-permissions.txt"; then exit 1; fi
       - name: Sign only with the pinned permanent key
-        if: github.event_name == 'workflow_dispatch' && inputs.signed
         shell: bash
         env:
           IMA_KEYSTORE_B64: ${{ secrets.IMA_KEYSTORE_B64 }}
@@ -93,10 +86,9 @@ jobs:
           cd "$RUNNER_TEMP/ima-download"
           sha256sum InMyAbsence.apk > SHA256SUMS.txt
       - name: Create owner-only draft preview release (no Actions artifacts or cache)
-        if: github.event_name == 'workflow_dispatch' && inputs.signed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="ima-preview-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
-          gh release create "$tag" "$RUNNER_TEMP/ima-download/InMyAbsence.apk" "$RUNNER_TEMP/ima-download/SHA256SUMS.txt" "$RUNNER_TEMP/ima-download/signing-certificate.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "In My Absence development preview $GITHUB_RUN_NUMBER" --notes "Stable application ID and pinned permanent signing certificate. Inert preview only; no real messaging, delivery or server triggers. Keep the same signing key and use an increasing version code for every update."
+          gh release create "$tag" "$RUNNER_TEMP/ima-download/InMyAbsence.apk" "$RUNNER_TEMP/ima-download/SHA256SUMS.txt" "$RUNNER_TEMP/ima-download/signing-certificate.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --title "In My Absence development preview $GITHUB_RUN_NUMBER" --notes "Stable application ID and pinned permanent signing certificate. Development preview only; fictional local drafts, no real delivery or server monitoring/triggers. Keep the same signing key and use an increasing version code for every update."
