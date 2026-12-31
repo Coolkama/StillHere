@@ -27,8 +27,16 @@ public sealed class MainActivity:Activity
     const string Projects="https://www.googleapis.com/auth/script.projects";
     const string Deployments="https://www.googleapis.com/auth/script.deployments";
     readonly Dictionary<string,Button> buttons=[];
-    TextView status=null!,progress=null!,activityStatus=null!;
-    LinearLayout activityCard=null!;
+    TextView status=null!,progress=null!,activityStatus=null!,homeActivity=null!,homeConnection=null!,connectionDetails=null!,usageHelp=null!,simulationStatus=null!;
+    LinearLayout setupPage=null!,welcomeCard=null!,checkInIntroCard=null!,connectCard=null!,homePage=null!,messagesPage=null!,activityPage=null!,settingsPage=null!,navigation=null!;
+    ScrollView contentScroll=null!;
+    readonly Dictionary<string,Button> navigationButtons=[];
+    string currentPage="home";
+    int setupStep;
+    static readonly Color Green=Color.ParseColor("#315E4F");
+    static readonly Color Ink=Color.ParseColor("#214638");
+    static readonly Color Sage=Color.ParseColor("#E8EFE9");
+    static readonly Color PageBackground=Color.ParseColor("#F1F5F0");
     BackendState state=null!;
     bool busy;
     TaskCompletionSource<AuthorizationResult>? consent;
@@ -38,41 +46,119 @@ public sealed class MainActivity:Activity
         base.OnCreate(savedInstanceState);
         try{state=JsonSerializer.Deserialize<BackendState>(Prefs.GetString("state","{}")!)??throw new InvalidOperationException();}
         catch{state=new BackendState{Pending="LOCAL_STATE_UNREADABLE",Status="STOPPED"};}
-        var scroll=new ScrollView(this){FillViewport=true};
+        // Navigation only: the persisted backend, connection, keystore and activity stores are unchanged.
+        setupStep=state.Status=="READY"&&state.Title.Length==0&&state.Pending.Length==0?0:2;
+        var shell=new LinearLayout(this){Orientation=Orientation.Vertical};
+        shell.SetBackgroundColor(PageBackground);
+        shell.SetPadding(0,0,0,Dp(30));
+        contentScroll=new ScrollView(this){FillViewport=true};
         var layout=new LinearLayout(this){Orientation=Orientation.Vertical};
-        layout.SetPadding(Dp(22),Dp(26),Dp(22),Dp(30));layout.SetBackgroundColor(Color.ParseColor("#F1F5F0"));
-        scroll.AddView(layout);SetContentView(scroll);
+        layout.SetPadding(Dp(22),Dp(26),Dp(22),Dp(22));
+        contentScroll.AddView(layout);
+        shell.AddView(contentScroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,0,1f));
+        SetContentView(shell);
         var brand=new LinearLayout(this){Orientation=Orientation.Horizontal};brand.SetGravity(GravityFlags.CenterVertical);
         var icon=new ImageView(this);icon.SetImageResource(Resources!.GetIdentifier("ima_icon","drawable",PackageName));
-        brand.AddView(icon,new LinearLayout.LayoutParams(Dp(56),Dp(56)));
+        brand.AddView(icon,new LinearLayout.LayoutParams(Dp(52),Dp(52)));
         var brandText=new LinearLayout(this){Orientation=Orientation.Vertical};brandText.SetPadding(Dp(12),0,0,0);
-        Label(brandText,"In My Absence",25,true);brand.AddView(brandText);
+        var wordmark=Label(brandText,"In My Absence",25,true);wordmark.SetPadding(0,0,0,0);
+        var tagline=Label(brandText,"Your choices, your peace of mind.",13);tagline.SetPadding(0,Dp(4),0,0);
+        brand.AddView(brandText);
         layout.AddView(brand);
-        Label(layout,"Your choices, your peace of mind.",17);
-        var intro=Card(layout);
-        Label(intro,"Your personal space",23,true);
-        Label(intro,"Keep in touch on your terms. In My Absence will warn you before any eligible message can be delivered.",16);
-        Label(intro,"Development preview 0.1.1: no messages, real monitoring or delivery are enabled.",14,true);
-        status=Label(intro,"",19,true);progress=Label(intro,"",15);
-        Add(intro,"start","Connect my Google account",()=>Confirm("Connect your private space?","The app will create a private preview space in your Google account and verify the permissions needed in future. Google will ask you to review them. No emails or scheduled tasks will be created.",StartSetup));
-        Add(intro,"continue","Continue Google setup",OpenSetup);
-        Add(intro,"verify","Verify connection",()=>Finish(false));
-        Add(intro,"settings","Open Google Apps Script settings",()=>StartActivity(new Intent(Intent.ActionView,global::Android.Net.Uri.Parse("https://script.google.com/home/usersettings"))));
-        activityCard=Card(layout);
-        Label(activityCard,"Your check-ins",23,true);
-        Label(activityCard,"Try a check-in or optional automatic activity preview. Only a timestamp and its source are sent to your private preview backend. Unlocks are candidates, not proof of who used the phone.",15);
+        var previewNotice=Label(layout,"Development preview · delivery is disabled",13);
+        previewNotice.SetTextColor(Color.ParseColor("#607568"));previewNotice.SetPadding(0,Dp(13),0,0);
+        progress=Label(layout,"",14);progress.SetPadding(0,Dp(5),0,0);
+
+        // A fresh user receives a short guided explanation before Google asks for consent.
+        // Incomplete or ambiguous provisioning resumes at the connection screen, not at the beginning.
+        setupPage=Page(layout);
+        welcomeCard=Card(setupPage);
+        Label(welcomeCard,"Welcome",27,true);
+        Label(welcomeCard,"A private place for the things you would like to say, in your own time and on your own terms.",17);
+        Label(welcomeCard,"In My Absence will warn you before any eligible message can be delivered. In this preview, nothing can be delivered.",15);
+        Add(welcomeCard,"welcomeNext","Get started",()=>SetupStep(1));
+
+        checkInIntroCard=Card(setupPage);
+        Label(checkInIntroCard,"Your check-ins",25,true);
+        Label(checkInIntroCard,"A tap on I'm here lets you confirm your activity. You can also choose to let your phone register qualifying activity automatically.",16);
+        Label(checkInIntroCard,"Automatic activity is optional. You can change your choice at any time. Phone activity cannot tell us who is using the phone.",15);
+        Add(checkInIntroCard,"checkInNext","Continue",()=>SetupStep(2));
+        Add(checkInIntroCard,"checkInBack","Back",()=>SetupStep(0));
+
+        connectCard=Card(setupPage);
+        Label(connectCard,"Your private space",25,true);
+        Label(connectCard,"Your Google account will host your own secure space. The app handles the technical setup; you review the permissions Google requests.",16);
+        status=Label(connectCard,"",17,true);
+        Add(connectCard,"start","Connect my Google account",()=>Confirm("Connect your private space?","The app will create a private preview space in your Google account and verify the permissions needed in future. Google will ask you to review them. No emails or scheduled tasks will be created.",StartSetup));
+        Add(connectCard,"continue","Continue Google setup",OpenSetup);
+        Add(connectCard,"settings","Open Google Apps Script settings",()=>StartActivity(new Intent(Intent.ActionView,global::Android.Net.Uri.Parse("https://script.google.com/home/usersettings"))));
+        Add(connectCard,"connectBack","Back",()=>SetupStep(1));
+        Add(connectCard,"setupCopy","Copy redacted diagnostics",Copy);
+
+        homePage=Page(layout);
+        var overview=Card(homePage);
+        Label(overview,"Your space",25,true);
+        homeConnection=Label(overview,"",15);
+        var checkIn=Card(homePage);
+        checkIn.Background=Rounded(Color.ParseColor("#E1EBE2"),Color.ParseColor("#CFDED2"),17);
+        Label(checkIn,"Your check-in",23,true);
+        homeActivity=Label(checkIn,"",16);
+        Add(checkIn,"manual","I'm here",()=>ActivityAction(()=>ActivitySync.Manual(this)));
+        Add(checkIn,"homeActivity","Activity settings",()=>Navigate("activity"));
+        var homeMessages=Card(homePage);
+        Label(homeMessages,"Your messages",21,true);
+        Label(homeMessages,"No saved messages. Draft editing is not enabled in this preview.",15);
+        Add(homeMessages,"homeMessages","Messages",()=>Navigate("messages"));
+
+        messagesPage=Page(layout);
+        var messages=Card(messagesPage);
+        Label(messages,"Your messages",25,true);
+        Label(messages,"A space for individual and shared group messages.",16);
+        Label(messages,"Message editing and storage will be available in a later preview. Nothing has been saved or sent.",15);
+
+        activityPage=Page(layout);
+        var activityCard=Card(activityPage);
+        Label(activityCard,"Your check-ins",25,true);
         activityStatus=Label(activityCard,"",15);
-        Add(activityCard,"manual","I'm here",()=>ActivityAction(()=>ActivitySync.Manual(this)));
-        Add(activityCard,"usage","Open Usage Access settings",()=>StartActivity(new Intent(global::Android.Provider.Settings.ActionUsageAccessSettings)));
-        Label(activityCard,"In Android's Usage Access settings, select In My Absence and allow access. You can use manual check-ins without it.",14);
-        Add(activityCard,"observe","Enable automatic activity preview",()=>Confirm("Enable automatic activity preview?","The app will observe lock-screen dismissals locally and send qualifying timestamps to your private test backend. Scheduled Android work may be delayed. Device use does not establish identity, and no release can occur.",()=>ActivityAction(()=>ActivitySync.StartObservation(this))));
-        Add(activityCard,"stop","Stop automatic activity preview",()=>ActivityAction(()=>ActivitySync.StopObservation(this)));
-        Add(activityCard,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
-        Add(activityCard,"discard","Discard pending preview activity",()=>Confirm("Discard the pending preview?","If a response was lost, this activity may already have been recorded on the preview backend. This stops retrying it locally; it cannot retract a receipt.",()=>ActivityAction(()=>ActivitySync.Discard(this))));
+        Add(activityCard,"manualActivity","I'm here",()=>ActivityAction(()=>ActivitySync.Manual(this)));
         Add(activityCard,"refresh","Refresh activity status",()=>ActivityAction(async()=>{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);}));
-        var diagnostic=Card(layout);
-        Label(diagnostic,"Settings & support",20,true);
+        var automatic=Card(activityPage);
+        Label(automatic,"Automatic activity",21,true);
+        Label(automatic,"Only qualifying lock-screen dismissal times are sent to your private preview space. They do not identify who used the phone.",15);
+        Add(automatic,"usage","Open Usage Access settings",()=>StartActivity(new Intent(global::Android.Provider.Settings.ActionUsageAccessSettings)));
+        usageHelp=Label(automatic,"In Android's Usage Access settings, select In My Absence and allow access. You can use manual check-ins without it.",14);
+        Add(automatic,"observe","Enable automatic activity preview",()=>Confirm("Enable automatic activity preview?","The app will observe lock-screen dismissals locally and send qualifying timestamps to your private test backend. Scheduled Android work may be delayed. Device use does not establish identity, and no release can occur.",()=>ActivityAction(()=>ActivitySync.StartObservation(this))));
+        Add(automatic,"stop","Stop automatic activity preview",()=>ActivityAction(()=>ActivitySync.StopObservation(this)));
+        Add(automatic,"discard","Discard pending preview activity",()=>Confirm("Discard the pending preview?","If a response was lost, this activity may already have been recorded on the preview backend. This stops retrying it locally; it cannot retract a receipt.",()=>ActivityAction(()=>ActivitySync.Discard(this))));
+
+        settingsPage=Page(layout);
+        var connection=Card(settingsPage);
+        Label(connection,"Your private space",23,true);
+        connectionDetails=Label(connection,"",15);
+        Add(connection,"verify","Verify connection",()=>Finish(false));
+        var privacy=Card(settingsPage);
+        Label(privacy,"Privacy",21,true);
+        Label(privacy,"Your private space belongs to your Google account. No real messages, monitoring or delivery are enabled in this development preview.",15);
+        var diagnostic=Card(settingsPage);
+        Label(diagnostic,"Preview & support",21,true);
+        simulationStatus=Label(diagnostic,"",15);
+        Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
+        Label(diagnostic,"Version 0.1.2-preview",13);
+
+        navigation=new LinearLayout(this){Orientation=Orientation.Horizontal};
+        navigation.SetPadding(Dp(8),Dp(6),Dp(8),0);
+        navigation.SetBackgroundColor(Color.White);
+        foreach(var item in new[]{("home","Home"),("messages","Messages"),("activity","Activity"),("settings","Settings")})
+        {
+            var key=item.Item1;
+            var b=new Button(this){Text=item.Item2,TextSize=12};b.SetAllCaps(false);
+            b.SetMinHeight(Dp(48));b.SetPadding(Dp(2),Dp(6),Dp(2),Dp(6));
+            var width=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WrapContent,1f);width.LeftMargin=Dp(2);width.RightMargin=Dp(2);
+            navigation.AddView(b,width);navigationButtons[key]=b;
+            b.Click+=(_,_)=>Navigate(key);
+        }
+        shell.AddView(navigation,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent));
         NoteReturn(Intent);Refresh();
     }
     protected override void OnNewIntent(Intent? intent)
@@ -99,6 +185,49 @@ public sealed class MainActivity:Activity
         }
     }
     int Dp(int x)=>(int)(x*Resources!.DisplayMetrics!.Density+0.5f);
+    LinearLayout Page(LinearLayout parent)
+    {
+        var page=new LinearLayout(this){Orientation=Orientation.Vertical};
+        parent.AddView(page,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.WrapContent));
+        return page;
+    }
+    GradientDrawable Rounded(Color fill,Color stroke,int radius)
+    {
+        var bg=new GradientDrawable();bg.SetColor(fill);bg.SetCornerRadius(Dp(radius));bg.SetStroke(Dp(1),stroke);return bg;
+    }
+    void SetupStep(int step)
+    {
+        if(busy)return;
+        // Never allow a wizard back step to conceal unresolved backend state.
+        if(state.Title.Length>0||state.Pending.Length>0||state.AwaitingSetup||state.Status!="READY")step=2;
+        setupStep=step;Refresh();contentScroll.ScrollTo(0,0);
+    }
+    void Navigate(string page)
+    {
+        if(busy||state.Status!="SETUP_COMPLETE"||!navigationButtons.ContainsKey(page))return;
+        currentPage=page;Refresh();contentScroll.ScrollTo(0,0);
+    }
+    void ShowPages()
+    {
+        bool complete=state.Status=="SETUP_COMPLETE"&&state.Pending.Length==0&&!state.AwaitingSetup;
+        setupPage.Visibility=complete?ViewStates.Gone:ViewStates.Visible;
+        navigation.Visibility=complete?ViewStates.Visible:ViewStates.Gone;
+        if(!complete&&(state.Title.Length>0||state.Pending.Length>0||state.AwaitingSetup||state.Status!="READY"))setupStep=2;
+        welcomeCard.Visibility=setupStep==0?ViewStates.Visible:ViewStates.Gone;
+        checkInIntroCard.Visibility=setupStep==1?ViewStates.Visible:ViewStates.Gone;
+        connectCard.Visibility=setupStep==2?ViewStates.Visible:ViewStates.Gone;
+        homePage.Visibility=complete&&currentPage=="home"?ViewStates.Visible:ViewStates.Gone;
+        messagesPage.Visibility=complete&&currentPage=="messages"?ViewStates.Visible:ViewStates.Gone;
+        activityPage.Visibility=complete&&currentPage=="activity"?ViewStates.Visible:ViewStates.Gone;
+        settingsPage.Visibility=complete&&currentPage=="settings"?ViewStates.Visible:ViewStates.Gone;
+        foreach(var entry in navigationButtons)
+        {
+            bool selected=entry.Key==currentPage;
+            entry.Value.Enabled=!busy;
+            entry.Value.SetTextColor(selected?Color.White:Ink);
+            entry.Value.Background=Rounded(selected?Green:Color.White,selected?Green:Color.White,10);
+        }
+    }
     LinearLayout Card(LinearLayout parent)
     {
         var c=new LinearLayout(this){Orientation=Orientation.Vertical};
@@ -122,7 +251,7 @@ public sealed class MainActivity:Activity
     void Add(LinearLayout parent,string key,string title,Action action)
     {
         var b=new Button(this){Text=title,TextSize=16};b.SetAllCaps(false);
-        bool primary=key is "start" or "continue" or "manual" or "observe";
+        bool primary=key is "start" or "continue" or "manual" or "manualActivity" or "observe" or "welcomeNext" or "checkInNext";
         b.SetTextColor(primary?Color.White:Color.ParseColor("#214638"));
         var bg=new GradientDrawable();bg.SetColor(Color.ParseColor(primary?"#315E4F":"#E8EFE9"));bg.SetCornerRadius(Dp(11));b.Background=bg;
         b.SetMinHeight(Dp(52));b.SetPadding(Dp(10),Dp(10),Dp(10),Dp(10));
@@ -141,32 +270,39 @@ public sealed class MainActivity:Activity
     {
         ConnectionResult d;
         try{d=Device.Read(this);}catch{d=new ConnectionResult{Status="LOCAL_RESULT_INVALID"};}
-        status.Text=d.Connected?"Your private space is connected (last verified).":state.AwaitingSetup?"Finish Google's permissions to connect.":state.Status=="READY"?"Let's set up your private space.":"Setup: "+state.Status;
+        status.Text=d.Connected?"Your private space is connected.":state.AwaitingSetup?"Finish Google's permissions to connect.":state.Status=="READY"?"Ready when you are.":state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?"Google requires a one-time setting. Open the settings below, enable Google Apps Script API, then return.":"Connection setup needs attention: "+state.Status;
         if(state.Pending.Length>0)status.Text+="\nRecovery required: "+state.Pending;
         if(state.AwaitingSetup&&d.Status!="NOT_CONNECTED")status.Text+="\nConnection: "+d.Status;
+        homeConnection.Text=d.Connected?"Private space connected (last verified).":"Connection needs attention. Open Settings to verify.";
+        connectionDetails.Text=d.Connected?"Your private space was successfully verified.":"Connection needs attention. Verify again before continuing.";
         foreach(var b in buttons.Values)b.Enabled=!busy;
         buttons["start"].Visibility=state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
         buttons["continue"].Visibility=state.AwaitingSetup&&state.DeploymentsVerified?ViewStates.Visible:ViewStates.Gone;
         buttons["verify"].Visibility=state.DeploymentsVerified&&!state.AwaitingSetup?ViewStates.Visible:ViewStates.Gone;
         buttons["settings"].Visibility=state.Status=="ACCOUNT_SCRIPT_API_DISABLED"?ViewStates.Visible:ViewStates.Gone;
-        activityCard.Visibility=state.Status=="SETUP_COMPLETE"?ViewStates.Visible:ViewStates.Gone;
+        buttons["connectBack"].Visibility=state.Status=="READY"&&state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
+        buttons["setupCopy"].Visibility=state.Status!="READY"||state.Pending.Length>0?ViewStates.Visible:ViewStates.Gone;
+        ShowPages();
         try
         {
             var o=ActivityEngine.Read(this);var p=ActivitySync.Read(this);bool access=ActivityEngine.HasAccess(this);
-            activityStatus.Text=(o.Running?(access?"Automatic preview on":"Usage Access is missing"):"Automatic preview off")+
-                "\nLatest unlock candidate: "+ActivityEngine.Time(o.LastCandidate)+
-                "\nLast server-acknowledged activity: "+ActivityEngine.Time(p.LastObserved)+
-                "\n"+(p.PendingId.Length>0?(p.Halted?"Pending — needs attention":"Waiting to synchronise"):"No activity waiting to synchronise")+
-                "\nSimulated release: "+p.Marker.Replace('_',' ').ToLowerInvariant()+
+            string sync=p.PendingId.Length>0?(p.Halted?"Pending activity needs attention":"Activity waiting to synchronise"):"No activity waiting to synchronise";
+            string automatic=o.Running?(access?(o.Gap?"Automatic activity: coverage needs attention":"Automatic activity on"):"Automatic activity: permission missing"):"Automatic activity off";
+            homeActivity.Text="Last acknowledged: "+ActivityEngine.Time(p.LastObserved)+"\n"+sync+"\n"+automatic;
+            activityStatus.Text=automatic+"\nLatest unlock candidate: "+ActivityEngine.Time(o.LastCandidate)+
+                "\nLast server-acknowledged activity: "+ActivityEngine.Time(p.LastObserved)+"\n"+sync+
                 (o.Gap?"\nActivity history has a gap. No activity is inferred.":"");
+            simulationStatus.Text="Simulated release: "+p.Marker.Replace('_',' ').ToLowerInvariant()+". No real delivery.";
             buttons["manual"].Enabled=!busy&&d.Connected&&p.PendingId.Length==0;
+            buttons["manualActivity"].Enabled=buttons["manual"].Enabled;
             buttons["observe"].Visibility=!o.Running&&access?ViewStates.Visible:ViewStates.Gone;
             buttons["usage"].Visibility=access?ViewStates.Gone:ViewStates.Visible;
+            usageHelp.Visibility=access?ViewStates.Gone:ViewStates.Visible;
             buttons["stop"].Visibility=o.Running?ViewStates.Visible:ViewStates.Gone;
             buttons["arm"].Enabled=!busy&&d.Connected&&p.PendingId.Length==0;
             buttons["observe"].Enabled=!busy&&d.Connected;
             buttons["discard"].Visibility=p.PendingId.Length>0?ViewStates.Visible:ViewStates.Gone;
-        }catch{activityStatus.Text="Local activity status needs attention.";foreach(var k in new[]{"manual","observe","stop","arm","refresh","discard"})buttons[k].Enabled=false;}
+        }catch{homeActivity.Text=activityStatus.Text="Local activity status needs attention.";simulationStatus.Text="Simulation status unavailable.";foreach(var k in new[]{"manual","manualActivity","observe","stop","arm","refresh","discard"})buttons[k].Enabled=false;}
     }
     void OpenSetup()
     {
@@ -212,7 +348,7 @@ public sealed class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-2",state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-3",uiPage=currentPage,setupStep,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,
             state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
