@@ -85,4 +85,14 @@ Check(RecoveryRules.CanWaitForCloseReceipt("ENDPOINT_NOT_JSON"),"bounded termina
 foreach(var error in new[]{"ACK_SIGNATURE_INVALID","ACK_NONCE_MISMATCH","BACKEND_REFUSED","RUNTIME_OR_PRIVACY_NOT_VERIFIED"})
     Check(!RecoveryRules.CanWaitForSetup(error)&&!RecoveryRules.CanWaitForCloseReceipt(error),"security failures stop: "+error);
 Check(RecoveryRules.MaxImmediateAttempts==3&&RecoveryRules.DelayMs(2)>RecoveryRules.DelayMs(1),"bounded increasing delay");
+Check(ClosureRules.ArchiveVersionKind(false,3,1,2,3)=="TERMINAL","retire verified terminal public version");
+Check(ClosureRules.ArchiveVersionKind(false,2,1,2,3)=="ORIGINAL_PUBLIC","retire previously verified public version after signed closure");
+Check(ClosureRules.ArchiveVersionKind(true,1,1,2,3)=="OWNER","retire exact owner version");
+Check(ClosureRules.ArchiveVersionKind(false,4,1,2,3)=="UNVERIFIED","unknown public version refused");
+Check(ClosureRules.ArchiveVersionKind(false,1,1,2,3)=="UNVERIFIED","owner version on public deployment refused");
+Check(ClosureRules.ArchiveVersionKind(true,3,1,2,3)=="UNVERIFIED","terminal version on owner deployment refused");
+Check(ClosureRules.ArchiveVersionKind(false,2,1,2,0)=="UNVERIFIED","no terminal version proof refused");
+Check(ClosureRules.ArchiveVersionKind(false,0,1,2,3)=="UNVERIFIED","head/nonversioned deployment refused");
+Check(ClosureRules.CanRecheckArchiveRead("DEPLOYMENT_CONFIG_MISMATCH"),"bounded re-read after config mismatch");
+Check(!ClosureRules.CanRecheckArchiveRead("SOURCE_MISMATCH")&&!ClosureRules.CanRecheckArchiveRead("PROJECT_IDENTITY_MISMATCH"),"never weaken source or project identity checks");
 Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and recovery assertions. No phone evidence yet.");

@@ -515,11 +515,11 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-8",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-9",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
             state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
-            closure=new {state.CloseRequested,state.CloseVersionPending,state.CloseServerConfirmed,state.CloseRuntimeAttempted,state.CloseRuntimeRevoked,state.ClosePublicArchived,state.ClosePrivateArchived,state.CloseManagementAttempted,state.CloseManagementRevoked,state.ClosePermissionsOwnerConfirmed,state.CloseCompleted},
+            closure=new {state.CloseRequested,state.CloseVersionPending,state.CloseArchiveTarget,state.CloseArchiveVersionKind,state.CloseArchiveManifestMatches,state.CloseArchiveDescriptionMatches,state.CloseArchiveIdentityMatches,state.CloseArchiveSourceVerified,state.CloseArchiveReadbacks,state.CloseServerConfirmed,state.CloseRuntimeAttempted,state.CloseRuntimeRevoked,state.ClosePublicArchived,state.ClosePrivateArchived,state.CloseManagementAttempted,state.CloseManagementRevoked,state.ClosePermissionsOwnerConfirmed,state.CloseCompleted},
             observation=ActivityEngine.Read(this),usageAccess=ActivityEngine.HasAccess(this),
             preview=RedactedPreview(ActivitySync.Read(this))},new JsonSerializerOptions{WriteIndented=true});
         var clip=(global::Android.Content.ClipboardManager)GetSystemService(ClipboardService)!;

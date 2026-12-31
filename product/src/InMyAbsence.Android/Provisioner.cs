@@ -33,6 +33,13 @@ public sealed class BackendState
     public bool CloseRequested {get;set;}
     public int CloseVersion {get;set;}
     public bool CloseVersionPending {get;set;}
+    public string CloseArchiveTarget {get;set;}="";
+    public string CloseArchiveVersionKind {get;set;}="";
+    public bool CloseArchiveManifestMatches {get;set;}
+    public bool CloseArchiveDescriptionMatches {get;set;}
+    public bool CloseArchiveIdentityMatches {get;set;}
+    public bool CloseArchiveSourceVerified {get;set;}
+    public int CloseArchiveReadbacks {get;set;}
     public bool CloseServerConfirmed {get;set;}
     public bool CloseRuntimeAttempted {get;set;}
     public bool CloseRuntimeRevoked {get;set;}
@@ -203,11 +210,11 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         int number=ver.GetProperty("versionNumber").GetInt32();Require(number>0,"VERSION_MISSING");
         await VerifyAssets(owner,number);return number;
     }
-    string ValidateDeployment(JsonElement d,bool owner,int ver,string id="")
+    string ValidateDeployment(JsonElement d,bool owner,int ver,string id="",bool checkDescription=true)
     {
         var remote=Str(d,"deploymentId");Require(Safe(remote)&&(id.Length==0||id==remote),"DEPLOYMENT_ID_MISMATCH");
         var c=d.GetProperty("deploymentConfig");
-        Require(c.GetProperty("versionNumber").GetInt32()==ver&&Str(c,"manifestFileName")=="appsscript"&&Str(c,"description")== (owner?PrivateDescription:PublicDescription),"DEPLOYMENT_CONFIG_MISMATCH");
+        Require(c.GetProperty("versionNumber").GetInt32()==ver&&Str(c,"manifestFileName")=="appsscript"&&(!checkDescription||Str(c,"description")== (owner?PrivateDescription:PublicDescription)),"DEPLOYMENT_CONFIG_MISMATCH");
         var web=d.GetProperty("entryPoints").EnumerateArray().Single(x=>Str(x,"entryPointType")=="WEB_APP").GetProperty("webApp");
         var cfg=web.GetProperty("entryPointConfig");
         Require(Str(cfg,"access")== (owner?"MYSELF":"ANYONE_ANONYMOUS")&&Str(cfg,"executeAs")== (owner?"USER_ACCESSING":"USER_DEPLOYING"),"UNEXPECTED_ACCESS");
@@ -286,8 +293,12 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         {
             await Req(HttpMethod.Put,path,new {deploymentConfig=new {scriptId=s.ScriptId,versionNumber=s.CloseVersion,manifestFileName="appsscript",description=PublicDescription}});
         }
-        pub=await Req(HttpMethod.Get,path);
-        Require(ValidateDeployment(pub,false,s.CloseVersion,s.PublicId)==s.PublicUrl,"CLOSE_DEPLOYMENT_UNVERIFIED");
+        await Recovery.Run(async()=>
+        {
+            var observed=await Req(HttpMethod.Get,path);
+            Require(ValidateDeployment(observed,false,s.CloseVersion,s.PublicId)==s.PublicUrl,"CLOSE_DEPLOYMENT_UNVERIFIED");
+        },e=>e is ProbeFailure p&&(ClosureRules.CanRecheckArchiveRead(p.Message)||p.Message=="CLOSE_DEPLOYMENT_UNVERIFIED"),
+            ()=>report("Waiting for Google to confirm the terminal update…"));
     }
     async Task<JsonElement?> ReadDeployment(string path)
     {
@@ -296,22 +307,59 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     }
     public Task ArchiveForClose(bool owner)=>Recovery.Run(()=>ArchiveForCloseOnce(owner),Recovery.IsTransient,
         ()=>report("Checking the retired deployment again…"));
+    async Task<JsonElement?> ReadVerifiedArchive(bool owner,string id,string url,string path)
+    {
+        s.CloseArchiveTarget=owner?"OWNER":"PUBLIC";
+        s.CloseArchiveVersionKind="";s.CloseArchiveManifestMatches=false;s.CloseArchiveDescriptionMatches=false;
+        s.CloseArchiveIdentityMatches=false;s.CloseArchiveSourceVerified=false;s.CloseArchiveReadbacks++;save();
+        await VerifyTitle();
+        var existing=await ReadDeployment(path);
+        if(!existing.HasValue){s.CloseArchiveVersionKind="ABSENT";save();return null;}
+        var d=existing.Value;var config=d.GetProperty("deploymentConfig");
+        int current=config.GetProperty("versionNumber").GetInt32();
+        s.CloseArchiveVersionKind=ClosureRules.ArchiveVersionKind(owner,current,s.PrivateVersion,s.PublicVersion,s.CloseVersion);
+        s.CloseArchiveManifestMatches=config.TryGetProperty("manifestFileName",out var manifest)&&manifest.GetString()=="appsscript";
+        s.CloseArchiveDescriptionMatches=config.TryGetProperty("description",out var description)&&description.GetString()==(owner?PrivateDescription:PublicDescription);
+        s.CloseArchiveIdentityMatches=Str(d,"deploymentId")==id&&
+            (!config.TryGetProperty("scriptId",out var script)||script.GetString()==s.ScriptId);
+        save();
+        Require(s.CloseArchiveIdentityMatches,"DEPLOYMENT_ID_MISMATCH");
+        Require(s.CloseArchiveVersionKind!="UNVERIFIED","CLOSE_ARCHIVE_UNEXPECTED_VERSION");
+        Require(s.CloseArchiveManifestMatches,"DEPLOYMENT_CONFIG_MISMATCH");
+        // The description is only mutable display metadata. It is not used to
+        // identify a deployment for retirement. All identity and source checks
+        // remain mandatory, and this exception applies ONLY after signed closure.
+        Require(ValidateDeployment(d,owner,current,id,false)==url,"ENDPOINT_MISMATCH");
+        if(s.CloseArchiveVersionKind=="TERMINAL")await VerifyFiles(CloseFiles(),current);
+        else await VerifyAssets(owner,current);
+        s.CloseArchiveSourceVerified=true;save();
+        return existing;
+    }
     async Task ArchiveForCloseOnce(bool owner)
     {
-        Require(s.CloseRequested&&s.CloseServerConfirmed&&s.CloseVersion>0,"CLOSE_RECEIPT_REQUIRED");
-        await VerifyTitle();
+        Require(s.CloseRequested&&s.CloseServerConfirmed&&s.CloseVersion>0&&s.DeploymentsVerified&&
+            s.PublicId!=s.PrivateId,"CLOSE_RECEIPT_REQUIRED");
         string id=owner?s.PrivateId:s.PublicId,url=owner?s.PrivateUrl:s.PublicUrl;
         Require(Safe(id)&&Transport.IsEndpoint(url,id),"CLOSE_ENDPOINT_INVALID");
         string path=Project+"/deployments/"+id;
-        var existing=await ReadDeployment(path);
+        // Google can return the previous known public generation while the
+        // deployment change propagates. The signed closure fence applies to
+        // both generations. Re-read and prove exact source before any deletion.
+        var existing=await Recovery.Run(()=>ReadVerifiedArchive(owner,id,url,path),
+            e=>e is ProbeFailure p&&ClosureRules.CanRecheckArchiveRead(p.Message),
+            ()=>report("Checking the verified deployment again…"));
         if(existing.HasValue)
         {
-            Require(ValidateDeployment(existing.Value,owner,owner?s.PrivateVersion:s.CloseVersion,id)==url,"CLOSE_DEPLOYMENT_CHANGED");
-            await Req(HttpMethod.Delete,path);
+            try{await Req(HttpMethod.Delete,path);}
+            catch(ProbeFailure e) when(e.Message=="GOOGLE_HTTP_404"){/* verify absence below */}
         }
-        Require(!(await ReadDeployment(path)).HasValue,"DEPLOYMENT_STILL_PRESENT");
-        // Verify project identity/access again: not a failed authentication masquerading as absence.
-        await VerifyTitle();
+        // Successful DELETE can precede visible absence; only poll reads here.
+        await Recovery.Run(async()=>
+        {
+            Require(!(await ReadDeployment(path)).HasValue,"DEPLOYMENT_STILL_PRESENT");
+            await VerifyTitle();
+        },e=>Recovery.IsTransient(e)||e is ProbeFailure p&&p.Message=="DEPLOYMENT_STILL_PRESENT",
+            ()=>report("Waiting for Google to confirm retirement…"));
         if(owner)s.ClosePrivateArchived=true;else s.ClosePublicArchived=true;save();
     }
     async Task VerifyDeployments()
