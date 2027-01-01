@@ -14,7 +14,7 @@ public static class LocalDraftStore
 {
     const string Alias="ima_local_drafts_wrap_v1";
     const string Record="ciphertext_v1";
-    const int MaxPackedBytes=6_000_000;
+    const int MaxPackedBytes=WorkspaceCrypto.MaxBytes;
     static readonly object Gate=new();
     public sealed class Envelope
     {
@@ -124,15 +124,25 @@ public static class LocalDraftStore
         }
         finally{CryptographicOperations.ZeroMemory(plain);}
     }
-    public static List<LocalDraft> Save(Context c,Guid id,int revision,DraftContent content,bool reviewed=false,ReleasePreferences? expectedPreferences=null)
+    public static List<LocalDraft> Save(Context c,Guid id,int revision,DraftContent content,bool reviewed=false,ReleasePreferences? expectedPreferences=null,bool groupConfirmed=false)
     {
         lock(Gate)
         {
             var old=ReadCore(c);var preferences=old.Preferences??ReleasePreferences.Default;
             if(reviewed&&preferences!=expectedPreferences)throw new InvalidOperationException("Your settings changed. Review the message again.");
-            var records=DraftRules.Save(old.Drafts,id,revision,content,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),reviewed,preferences);
+            var records=DraftRules.Save(old.Drafts,id,revision,content,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),reviewed,preferences,groupConfirmed);
             WriteCore(c,records,preferences);
             return ReadCore(c).Drafts;
+        }
+    }
+    public static List<LocalDraft> ConfirmReview(Context c,Guid id,int revision,ReleasePreferences expected)
+    {
+        lock(Gate)
+        {
+            var old=ReadCore(c);var preferences=old.Preferences??ReleasePreferences.Default;
+            if(preferences!=expected)throw new InvalidOperationException("Your settings changed. Review again.");
+            var records=DraftRules.ConfirmReview(old.Drafts,id,revision,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),preferences);
+            WriteCore(c,records,preferences);return ReadCore(c).Drafts;
         }
     }
     public static List<LocalDraft> Delete(Context c,Guid id,int revision)

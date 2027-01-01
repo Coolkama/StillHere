@@ -119,7 +119,11 @@ public static class Device
         if(Str(j,"stage")!="IMA-1"||!j.GetProperty("success").GetBoolean()||j.GetProperty("realDeliveryEnabled").GetBoolean()||j.GetProperty("realMonitoringEnabled").GetBoolean())throw new ProbeFailure("BACKEND_REFUSED");
         return j.Clone();
     }
-    internal static async Task<JsonElement> Post(BackendState p,object request)=>await Transport.Web(p.PublicUrl,JsonSerializer.Serialize(request));
+    // Request JSON is transmitted directly over HTTPS, not embedded in HTML.
+    // Avoid escaping each base64 plus twice in the large encrypted payload.
+    internal static readonly JsonSerializerOptions TransportJson=new(){Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping};
+    internal static async Task<JsonElement> Post(BackendState p,object request)=>await Transport.Web(p.PublicUrl,JsonSerializer.Serialize(request,TransportJson),
+        request is SignedRequest q&&(q.operation is "workspacePut" or "deliveryStatus" or "deliveryTest"));
     public static void ClearConnection(Context c)
     {
         using var e=Prefs(c).Edit()!;

@@ -322,3 +322,51 @@ eq(cloudFile.name,'In My Absence encrypted workspace.bin');eq(cloudFile.mimeType
 eq(unwrap(rc('deliveryStatus')).readVerified,true);eq(unwrap(rc('deliveryStatus')).realActivationAvailable,false);
 eq(triggerCount,0);
 console.log('PASS: '+checks+' total protocol assertions including exact legacy MIME recovery, tamper rejection, generic binary write, and clean-install integrated setup.');
+
+// Composer public revision 5 preserves the old verified identity/source and
+// receives a larger encrypted workspace. Real delivery remains hard-disabled.
+const composer=ctx(),composerMail=[];
+composer.Drive=repair.Drive;composer.Utilities=repair.Utilities;composer.UrlFetchApp=repair.UrlFetchApp;
+composer.ScriptApp.getOAuthToken=repair.ScriptApp.getOAuthToken;
+composer.MailApp.sendEmail=m=>composerMail.push(m);
+vm.runInContext(prefix+common+'\n'+fs.readFileSync(dir+'PublicComposer.txt','utf8')+'\n'+fs.readFileSync(dir+'WorkspaceComposer.txt','utf8')+'\n'+fs.readFileSync(dir+'Schedule.txt','utf8')+'\n'+fs.readFileSync(dir+'Sjcl.txt','utf8')+'\n'+fs.readFileSync(dir+'DeliveryComposer.txt','utf8'),composer);
+const cc=(op,payload='{}')=>composer.doPost({postData:{contents:JSON.stringify(req(op,payload))}});
+data.set('IMA1_NONCES','{}');
+eq(unwrap(cc('workspaceStatus')).workspaceRevision,1);
+eq(unwrap(cc('deliveryStatus')).readVerified,true);
+eq(composer.deliveryFormat_('<script> & ok', [{Kind:'B',Start:0,Length:8}]).html,'<strong>&lt;script&gt;</strong> &amp; ok');
+assert.throws(()=>composer.deliveryFormat_('test',[{Kind:'L',Start:0,Length:4,Url:'javascript:alert(1)'}]),/DELIVERY_FORMAT_SCHEMA/);checks++;
+assert.throws(()=>composer.deliveryFormat_('😀',[{Kind:'B',Start:0,Length:1}]),/DELIVERY_FORMAT_SCHEMA/);checks++;
+assert.throws(()=>composer.deliveryFormat_('test',[{Kind:'L',Start:0,Length:3,Url:'https://x.invalid'},{Kind:'L',Start:1,Length:3,Url:'https://y.invalid'}]),/DELIVERY_FORMAT_SCHEMA/);checks++;
+const formattedEnvelope=JSON.parse(JSON.stringify(testEnvelope));
+formattedEnvelope.Drafts[0].Content.Body='Hello & <world>\nVisit here';
+formattedEnvelope.Drafts[0].Content.Formatting=[{Kind:'B',Start:0,Length:5},{Kind:'I',Start:8,Length:7},{Kind:'U',Start:16,Length:5},{Kind:'L',Start:22,Length:4,Url:'https://example.invalid/?a=1&b=2'}];
+formattedEnvelope.Drafts[0].GroupConfirmed=true;
+formattedEnvelope.Drafts[0].LastReviewedAt=now;
+const opaqueBytes=Buffer.alloc(10*1024*1024,0xa5);opaqueBytes[0]=0;opaqueBytes[opaqueBytes.length-1]=0x7f;
+formattedEnvelope.Drafts[0].Content.Attachments=[{Id:crypto.randomUUID(),Name:'opaque.test',Bytes:opaqueBytes.toString('base64')}];
+const larger=encryptWorkspace(formattedEnvelope);
+eq(larger.bytes.length>6000000,true);eq(larger.bytes.length<18000000,true);
+eq(unwrap(cc('workspacePut',payload(1,larger.tag,larger.bytes))).workspaceRevision,2);
+eq(cloudFile.id,fid);eq(cloudFile.name,'In My Absence encrypted workspace.bin');
+const delivered=unwrap(cc('deliveryTest',JSON.stringify({confirm:'SEND_TEST_TO_ACCOUNT_OWNER',tag:larger.tag})));
+eq(delivered.testStatus,'TEST_SENT');eq(delivered.realDeliveryEnabled,false);eq(delivered.realMonitoringEnabled,false);eq(composerMail.length,3);
+const message=composerMail[2];
+eq(message.to,email);eq(message.attachments[0].name,'opaque.test');eq(message.attachments[0].bytes.length,opaqueBytes.length);
+eq(crypto.createHash('sha256').update(message.attachments[0].bytes).digest('hex'),crypto.createHash('sha256').update(opaqueBytes).digest('hex'));
+eq(message.htmlBody.includes('<strong>Hello</strong> &amp; <em>&lt;world&gt;</em>'),true);
+eq(message.htmlBody.includes('<a href="https://example.invalid/?a=1&amp;b=2">here</a>'),true);
+eq(message.body.includes('https://example.invalid/?a=1&b=2'),true);
+eq(triggerCount,0);reject(cc('activateDelivery'));
+// Size rejection after decryption: isolate schema validation without another
+// expensive encryption pass or any send. The real near-capacity decrypt was above.
+const realDecrypt=composer.deliveryDecrypt_;
+const over=JSON.parse(JSON.stringify(testEnvelope));
+over.Drafts[0].Content.Attachments=[{Id:crypto.randomUUID(),Name:'oversize.bin',Bytes:Buffer.alloc(10*1024*1024+1).toString('base64')}];
+composer.deliveryDecrypt_=()=>over;
+eq(unwrap(cc('deliveryStatus')).reason,'DELIVERY_ATTACHMENT_SIZE');
+over.Drafts[0].Content.Attachments=[5*1024*1024,5*1024*1024+1].map(size=>({Id:crypto.randomUUID(),Name:'file.bin',Bytes:Buffer.alloc(size).toString('base64')}));
+eq(unwrap(cc('deliveryStatus')).reason,'DELIVERY_ATTACHMENT_TOTAL');
+composer.deliveryDecrypt_=realDecrypt;
+eq(composerMail.length,3);
+console.log('PASS: '+checks+' protocol assertions including a 10 MiB encrypted attachment upload, decrypt, byte-for-byte owner-only mail, safe HTML and plain fallback.');

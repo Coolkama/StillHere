@@ -36,7 +36,7 @@ public static class WorkspaceSync
     static BackendState Backend(Context c)
     {
         var b=JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new ProbeFailure("LOCAL_BACKEND_INVALID");
-        if(b.CloseRequested||b.PublicRevision is not (1 or 2 or 3 or 4)||b.BlockingDeliverySync||b.Status!="SETUP_COMPLETE"||b.Pending.Length>0||!b.DeploymentsVerified||
+        if(b.CloseRequested||b.PublicRevision is not (1 or 2 or 3 or 4 or 5)||b.BlockingDeliverySync||b.Status!="SETUP_COMPLETE"||b.Pending.Length>0||!b.DeploymentsVerified||
            !Device.Read(c).Connected||!KeyVault.IsDeviceKey(c)||!Transport.IsEndpoint(b.PublicUrl,b.PublicId))throw new ProbeFailure("WORKSPACE_ACCOUNT_ACCESS");
         return b;
     }
@@ -108,6 +108,13 @@ public static class WorkspaceSync
             s.Attempts++;s.Status="SYNCING";Save(c,s);var b=Backend(c);
             bytes=KeyVault.ReadOrCreate(c,false);string key=Convert.ToBase64String(bytes);
             plain=LocalDraftStore.ExportWorkspace(c);string tag=WorkspaceCrypto.Tag(bytes,plain);
+            if(b.PublicRevision<5){
+                var oldLimited=JsonSerializer.Deserialize<LocalDraftStore.Envelope>(plain)!;
+                if(plain.Length>6_000_000-28||oldLimited.Drafts.Any(d=>(d.Content.Formatting?.Count??0)>0||
+                     d.Content.Attachments?.Any(f=>f.Bytes.Length>512*1024)==true)||
+                   oldLimited.Drafts.Sum(d=>d.Content.Attachments?.Sum(f=>(long)f.Bytes.Length)??0)>2*1024*1024)
+                    throw new ProbeFailure("WORKSPACE_UPDATE_REQUIRED");
+            }
             var remote=Receipt(await Send(b,key,"workspaceStatus","{}"));
             // Recovery: an exact pending tag + digest + next revision is a valid lost receipt.
             if(s.PendingTag.Length>0&&remote.Tag==s.PendingTag&&remote.Digest==s.PendingDigest&&remote.Revision==s.PendingBaseRevision+1)
@@ -118,7 +125,7 @@ public static class WorkspaceSync
             var packed=WorkspaceCrypto.Encrypt(bytes,plain);
             var digest=WorkspaceCrypto.Digest(packed);
             s.PendingTag=tag;s.PendingDigest=digest;s.PendingBaseRevision=remote.Revision;Save(c,s);
-            var j=await Send(b,key,"workspacePut",JsonSerializer.Serialize(new{expectedRevision=remote.Revision,tag,digest,ciphertext=Convert.ToBase64String(packed)}));
+            var j=await Send(b,key,"workspacePut",JsonSerializer.Serialize(new{expectedRevision=remote.Revision,tag,digest,ciphertext=Convert.ToBase64String(packed)},Device.TransportJson));
             var receipt=Receipt(j);
             if(j.GetProperty("status").GetString()!="WORKSPACE_SAVED"||receipt.Revision!=remote.Revision+1||
                receipt.Tag!=tag||receipt.Digest!=digest||receipt.Bytes!=packed.Length)throw new ProbeFailure("WORKSPACE_WRITE_UNCONFIRMED");

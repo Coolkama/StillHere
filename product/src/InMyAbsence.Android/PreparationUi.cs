@@ -10,7 +10,8 @@ namespace InMyAbsence.AndroidApp;
 
 public sealed partial class MainActivity
 {
-    const int ContactRequest=432,AttachmentRequest=433;
+    const int ContactRequest=432,AttachmentRequest=433,WarningContactRequest=434;
+    bool warningContactPending;
     LinearLayout? contactTarget;
     int pickerGeneration;
     TextView? scheduleSummary,preferenceError;
@@ -33,7 +34,7 @@ public sealed partial class MainActivity
         MutedLabel(card,"Plan when you would receive a warning and how much time you would have to respond. No schedule is active in this preview.");
         defaultWarning=NumberField(card,"Warning after (days)",releasePreferences.Schedule.WarningDays);
         defaultGrace=NumberField(card,"Grace period (days)",releasePreferences.Schedule.GraceDays);
-        warningEmail=DraftField(card,"Warning email (test address)",releasePreferences.WarningEmail,email:true);
+        warningEmail=DraftField(card,"Warning email (test address)",releasePreferences.WarningEmail,email:true,chooseContact:PickWarningContact);
         timeZone=DraftField(card,"Time zone",releasePreferences.TimeZoneId);
         DraftButton(card,"Use phone's time zone",()=>timeZone.Text=TimeZoneInfo.Local.Id);
         Label(card,"Message reminders",17,true);
@@ -72,9 +73,33 @@ public sealed partial class MainActivity
         scheduleSummary.Text=ScheduleText(releasePreferences.Schedule)+"\n"+ready+" reviewed message(s) · delivery off"+
             (due>0?"\n"+due+" message(s) to review":"");
     }
+    void PickWarningContact()
+    {
+        if(warningContactPending||pickerPending||draftEditorOpen||state.CloseRequested)return;
+        warningContactPending=true;
+        try{
+            using var intent=new Intent(Intent.ActionPick);intent.SetType("vnd.android.cursor.dir/email_v2");
+            StartActivityForResult(intent,WarningContactRequest);
+        }catch{warningContactPending=false;preferenceError!.Text="Contact selection is unavailable. Enter the email address instead.";}
+    }
+    void HandleWarningContact(Result resultCode,Intent? data)
+    {
+        if(!warningContactPending)return;warningContactPending=false;
+        if(state.CloseRequested||draftEditorOpen||resultCode!=Result.Ok||data?.Data is not { } uri||uri.Scheme!="content")return;
+        try{warningEmail!.Text=ReadContact(uri).Email;preferenceError!.Text="";}
+        catch{preferenceError!.Text="The selected email could not be read. Enter it manually.";}
+    }
+    DraftRecipient ReadContact(global::Android.Net.Uri uri)
+    {
+        using var cursor=ContentResolver!.Query(uri,new[]{"display_name","data1"},null,null,null);
+        if(cursor is null||!cursor.MoveToFirst())throw new InvalidOperationException();
+        int nameIndex=cursor.GetColumnIndex("display_name"),emailIndex=cursor.GetColumnIndex("data1");
+        if(emailIndex<0)throw new InvalidOperationException();
+        return DraftRules.Normalize("Contact","",[new(nameIndex<0?"":cursor.GetString(nameIndex)??"",cursor.GetString(emailIndex)??"")]).Recipients.Single();
+    }
     void PickContact(LinearLayout row)
     {
-        if(pickerPending||!draftEditorOpen||state.CloseRequested)return;
+        if(pickerPending||warningContactPending||!draftEditorOpen||state.CloseRequested)return;
         pickerPending=true;pickerGeneration=editorGeneration;contactTarget=row;
         try{
             using var intent=new Intent(Intent.ActionPick);intent.SetType("vnd.android.cursor.dir/email_v2");
@@ -83,7 +108,7 @@ public sealed partial class MainActivity
     }
     void PickAttachment()
     {
-        if(pickerPending||!draftEditorOpen||state.CloseRequested||editingAttachments.Count>=DraftRules.MaxAttachments)return;
+        if(pickerPending||warningContactPending||!draftEditorOpen||state.CloseRequested||editingAttachments.Count>=DraftRules.MaxAttachments)return;
         pickerPending=true;pickerGeneration=editorGeneration;
         try{
             using var intent=new Intent(Intent.ActionOpenDocument);intent.SetType("*/*");intent.AddCategory(Intent.CategoryOpenable);
@@ -111,18 +136,16 @@ public sealed partial class MainActivity
             if(requestCode==ContactRequest){
                 var target=recipientInputs.FirstOrDefault(r=>ReferenceEquals(r.Row,row));
                 if(target.Row is null)return;
-                using var cursor=ContentResolver!.Query(uri,new[]{"display_name","data1"},null,null,null);
-                if(cursor is null||!cursor.MoveToFirst())throw new InvalidOperationException();
-                int nameIndex=cursor.GetColumnIndex("display_name"),emailIndex=cursor.GetColumnIndex("data1");
-                if(emailIndex<0)throw new InvalidOperationException();
-                var email=cursor.GetString(emailIndex)??"";
-                var name=nameIndex<0?"":cursor.GetString(nameIndex)??"";
-                var selected=DraftRules.Normalize("Contact","",[new(name,email)]).Recipients.Single();
+                var selected=ReadContact(uri);
                 target.Name.Text=selected.Name;target.Email.Text=selected.Email;draftError.Text="";
             }else{
                 var file=await System.Threading.Tasks.Task.Run(()=>ReadSelectedFile(uri));
                 if(!OwnsPicker(generation))return;
                 if(editingAttachments.Count>=DraftRules.MaxAttachments)throw new ArgumentException("This message has four files already.");
+                var otherBytes=LocalDraftStore.Read(this).Where(d=>d.Id!=(editingDraft?.Id??Guid.Empty))
+                    .Sum(d=>d.Content.Attachments?.Sum(f=>(long)f.Bytes.Length)??0);
+                if(otherBytes+editingAttachments.Sum(f=>(long)f.Bytes.Length)+file.Bytes.Length>DraftRules.MaxTotalAttachmentBytes)
+                    throw new ArgumentException("The total attachment allowance across your saved messages is 10 MiB.");
                 editingAttachments.Add(file);draftError.Text="";
             }
         }catch(ArgumentException e){if(OwnsPicker(generation))draftError.Text=e.Message;}
@@ -144,7 +167,7 @@ public sealed partial class MainActivity
         var buffer=new byte[8192];
         int count;
         while((count=input.Read(buffer,0,buffer.Length))>0){
-            if(output.Length+count>DraftRules.MaxAttachmentBytes)throw new ArgumentException("Choose a file no larger than 512 KiB in this preview.");
+            if(output.Length+count>DraftRules.MaxAttachmentBytes)throw new ArgumentException("Choose a file no larger than 10 MiB in this preview.");
             output.Write(buffer,0,count);
         }
         if(output.Length==0)throw new ArgumentException("Choose a file that is not empty.");

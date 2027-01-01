@@ -5,7 +5,7 @@ namespace InMyAbsence.Core;
 
 public static class WorkspaceCrypto
 {
-    public const int MaxBytes=6_000_000;
+    public const int MaxBytes=18_000_000;
     static readonly byte[] Aad=Encoding.UTF8.GetBytes("IMA workspace v1");
     static byte[] Derive(byte[] deviceKey,string label)
     {

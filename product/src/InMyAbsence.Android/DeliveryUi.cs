@@ -14,7 +14,7 @@ public sealed partial class MainActivity
     TextView? deliveryStatusText;
     JsonElement? deliveryReceipt;
     bool deliveryResumeAttempted,integratedUpgradeAttempted;
-    bool IntegratedDeploymentsReady=>state.PublicRevision==4&&state.PrivateRevision==3;
+    bool IntegratedDeploymentsReady=>state.PublicRevision==5&&state.PrivateRevision==3;
     void BuildDeliverySettings(LinearLayout parent)
     {
         var card=Card(parent);
@@ -40,13 +40,14 @@ public sealed partial class MainActivity
             bool ready=w.Enabled&&w.AckRevision>0&&w.PendingTag.Length==0&&w.Status=="SYNCED";
             bool reviewed=LocalDraftStore.Read(this).Any(d=>d.Reviewed);
             buttons["deliveryConnect"].Visibility=!IntegratedDeploymentsReady?ViewStates.Visible:ViewStates.Gone;
+            buttons["deliveryConnect"].Text=state.PublicRevision>=4?"Finish account update":"Finish account setup";
             buttons["deliveryConsent"].Visibility=IntegratedDeploymentsReady&&!connected&&AccountPermissionFailure(state.DeliveryError)?ViewStates.Visible:ViewStates.Gone;
             buttons["deliveryCheck"].Visibility=IntegratedDeploymentsReady?ViewStates.Visible:ViewStates.Gone;
             buttons["deliveryCheck"].Text=connected?"Check test result":"Check account access";
             buttons["deliveryTest"].Visibility=ViewStates.Visible;
             buttons["deliveryTest"].Enabled=!busy&&connected&&ready&&reviewed;
             foreach(var k in new[]{"deliveryConnect","deliveryConsent","deliveryCheck"})buttons[k].Enabled=!busy&&!state.CloseRequested;
-            if(!IntegratedDeploymentsReady)deliveryStatusText.Text="Account setup needs to finish.";
+            if(!IntegratedDeploymentsReady)deliveryStatusText.Text=state.PublicRevision>=4?"An account update needs to finish.":"Account setup needs to finish.";
             else if(!connected&&AccountPermissionFailure(state.DeliveryError))deliveryStatusText.Text="Google account access needs attention. Review the permissions if Google requests them.";
             else if(!connected&&state.DeliveryError.Length>0)deliveryStatusText.Text="We could not finish checking the message service. Your saved messages are safe. Check account access or copy the support diagnostics.";
             else if(!connected)deliveryStatusText.Text="Finishing account setup privately on your Google account.";

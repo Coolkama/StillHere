@@ -77,7 +77,8 @@ Check(Refuses(()=>DraftRules.Normalize("Invalid","x",[],null,[file with{Bytes=ne
 Check(Refuses(()=>DraftRules.Normalize("Invalid","x",[],null,[file,file])),"reject duplicate file identities");
 Check(Refuses(()=>DraftRules.Save([],Guid.Empty,0,withFile,now,true,ReleasePreferences.Default)),"review requires warning email");
 Check(Refuses(()=>DraftRules.Save([],Guid.Empty,0,DraftRules.Normalize("Incomplete","",[]),now,true,prefs)),"review requires complete message");
-var ready=DraftRules.Save([],Guid.Empty,0,withFile,now,true,prefs);
+Check(Refuses(()=>DraftRules.Save([],Guid.Empty,0,withFile,now,true,prefs)), "group review requires visibility acknowledgement");
+var ready=DraftRules.Save([],Guid.Empty,0,withFile,now,true,prefs,true);
 Check(ready.Single().Reviewed&&ready.Single().Content.Attachments!.Single().Bytes.SequenceEqual(file.Bytes),"reviewed group content and actual attachment bytes saved");
 var roundTrip=System.Text.Json.JsonSerializer.Deserialize<List<LocalDraft>>(System.Text.Json.JsonSerializer.Serialize(ready))!;
 DraftRules.ValidateStore(roundTrip);
@@ -94,9 +95,30 @@ Check(!ReleasePreparation.ReviewDue(ready[0],prefs,now+30*86400000L-1)&&ReleaseP
 Check(!ReleasePreparation.ReviewDue(ready[0],prefs with{ReviewAfterDays=0},now+31*86400000L),"reminders can be disabled");
 Check(Refuses(()=> (prefs with{WarningEmail="invalid"}).Validate()),"invalid warning destination refused");
 Check(Refuses(()=> (prefs with{TimeZoneId="Not/A/Zone"}).Validate()),"invalid zone refused");
-var large=DraftRules.Normalize("Large","x",[],null,Enumerable.Range(0,4).Select(i=>new DraftAttachment(Guid.NewGuid(),"test"+i,new byte[DraftRules.MaxAttachmentBytes])));
+var large=DraftRules.Normalize("Large","x",[],null,[new DraftAttachment(Guid.NewGuid(),"test.bin",new byte[DraftRules.MaxAttachmentBytes])]);
 var full=DraftRules.Save([],Guid.Empty,0,large,now);
 Check(Refuses(()=>DraftRules.Save(full,Guid.Empty,0,withFile,now)),"aggregate attachment cap enforced before save");
+Check(full.Single().Content.Attachments!.Single().Bytes.Length==10*1024*1024,"10 MiB individual and aggregate boundary accepted");
+var rich=DraftRules.Normalize("Rich","Hello & world",[new("Alice","alice@example.invalid")],null,null,
+    [new("B",0,5),new("I",8,5),new("L",8,5,"https://example.invalid/?a=1&b=2")]);
+Check(rich.Formatting!.Count==3,"bounded rich formatting and safe link");
+Check(Refuses(()=>DraftRules.Normalize("Rich","hi",[],null,null,[new("L",0,2,"javascript:alert(1)")])), "unsafe link rejected");
+Check(Refuses(()=>DraftRules.Normalize("Rich","hi",[],null,null,[new("B",1,2)])), "out of bounds formatting rejected");
+Check(Refuses(()=>DraftRules.Normalize("Rich","😀",[],null,null,[new("B",0,1)])), "surrogate pair cannot be split");
+var richRoundtrip=System.Text.Json.JsonSerializer.Deserialize<DraftContent>(System.Text.Json.JsonSerializer.Serialize(rich))!;
+Check(richRoundtrip.Body==rich.Body&&richRoundtrip.Formatting!.SequenceEqual(rich.Formatting!),"rich formatting roundtrip");
+var confirmed=DraftRules.ConfirmReview(ready,ready[0].Id,1,now+31*86400000L,prefs).Single();
+Check(confirmed.Reviewed&&confirmed.Revision==1&&confirmed.LastReviewedAt==now+31*86400000L&&confirmed.UpdatedAt==now,"unchanged confirmation preserves delivery revision and original update time");
+Check(!ReleasePreparation.ReviewDue(confirmed,prefs,now+31*86400000L),"confirmation resets only its review age");
+Check(Refuses(()=>DraftRules.ConfirmReview(ready,ready[0].Id,2,now,prefs)),"stale confirmation refused");
+Check(Refuses(()=>DraftRules.ConfirmReview(DraftRules.Save([],Guid.Empty,0,withFile,now),Guid.Empty,1,now,prefs)),"unmatched confirmation refused");
+var unreviewedGroup=DraftRules.Save([],Guid.Empty,0,withFile,now);
+Check(Refuses(()=>DraftRules.ConfirmReview(unreviewedGroup,unreviewedGroup[0].Id,1,now,prefs)),"unacknowledged group card cannot be confirmed");
+var acknowledgedGroup=DraftRules.Save([],Guid.Empty,0,withFile,now,false,null,true);
+Check(DraftRules.ConfirmReview(acknowledgedGroup,acknowledgedGroup[0].Id,1,now,prefs)[0].Reviewed,"group may be confirmed without full preview after acknowledgement");
+var largePlain=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new{Version=1,Drafts=full,Preferences=prefs});
+Check(largePlain.Length<WorkspaceCrypto.MaxBytes-28,"largest attachment fits encrypted workspace cap");
+
 // Only the definitive unauthorized first project POST can be retried.
 const string setupTitle="In-My-Absence-Preview-012345abcdef";
 Check(SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT",setupTitle,false,false),"definite first-create HTTP 401 recoverable");

@@ -43,13 +43,14 @@ public static class ReleasePreparation
     }
     // No automatic sends: this is the date a message should next be reviewed locally.
     public static bool ReviewDue(LocalDraft draft,ReleasePreferences preferences,long now)
-        =>preferences.ReviewAfterDays>0&&now>=draft.UpdatedAt&&now-draft.UpdatedAt>=preferences.ReviewAfterDays*86400000L;
+        =>preferences.ReviewAfterDays>0&&now>=ReviewDate(draft)&&now-ReviewDate(draft)>=preferences.ReviewAfterDays*86400000L;
+    public static long ReviewDate(LocalDraft draft)=>Math.Max(draft.UpdatedAt,draft.LastReviewedAt??0);
     // A default schedule or warning destination change revokes local ready reviews.
     public static List<LocalDraft> ChangePreferences(IReadOnlyList<LocalDraft> drafts,ReleasePreferences old,ReleasePreferences next)
     {
         old.Validate();next.Validate();DraftRules.ValidateStore(drafts);
         bool shared=old.WarningEmail!=next.WarningEmail||old.TimeZoneId!=next.TimeZoneId;
         return drafts.Select(d=>d.Reviewed&&(shared||(d.Content.CustomSchedule is null&&old.Schedule!=next.Schedule))
-            ?d with{Reviewed=false,Revision=checked(d.Revision+1)}:d).ToList();
+            ?d with{Reviewed=false,Revision=checked(d.Revision+1),GroupConfirmed=d.Content.Recipients.Count>1?DraftRules.GroupAcknowledged(d):null}:d).ToList();
     }
 }
