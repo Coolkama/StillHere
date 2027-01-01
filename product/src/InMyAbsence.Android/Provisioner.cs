@@ -60,6 +60,14 @@ public sealed class BackendState
     public bool CloseRequested {get;set;}
     public int CloseVersion {get;set;}
     public bool CloseVersionPending {get;set;}
+    public string ClosePrepareStage {get;set;}="";
+    public string ClosePrepareVersionKind {get;set;}="";
+    public bool ClosePrepareManifestMatches {get;set;}
+    public bool ClosePrepareDescriptionMatches {get;set;}
+    public bool ClosePrepareIdentityMatches {get;set;}
+    public bool ClosePrepareEndpointMatches {get;set;}
+    public bool ClosePrepareSourceVerified {get;set;}
+    public int ClosePrepareReadbacks {get;set;}
     public string CloseArchiveTarget {get;set;}="";
     public string CloseArchiveVersionKind {get;set;}="";
     public bool CloseArchiveManifestMatches {get;set;}
@@ -469,37 +477,79 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
 
     // Retain the original deployment identity/URL, never create a second live endpoint.
     // Check both exact recorded versions/configurations before changing any code.
+    async Task<int> ReadVerifiedClosePreparation(bool owner,bool terminalOnly=false)
+    {
+        // This is a read-only verification pass. A mutable descriptive label
+        // is not proof of identity; the exact immutable source and all security
+        // properties are mandatory before accepting any recorded generation.
+        s.ClosePrepareStage=owner?"VERIFY_OWNER":terminalOnly?"VERIFY_TERMINAL":"VERIFY_PUBLIC";
+        s.ClosePrepareVersionKind="";s.ClosePrepareManifestMatches=false;s.ClosePrepareDescriptionMatches=false;
+        s.ClosePrepareIdentityMatches=false;s.ClosePrepareEndpointMatches=false;s.ClosePrepareSourceVerified=false;
+        s.ClosePrepareReadbacks++;save();
+        string id=owner?s.PrivateId:s.PublicId,url=owner?s.PrivateUrl:s.PublicUrl;
+        var d=await Req(HttpMethod.Get,Project+"/deployments/"+id);
+        var config=d.GetProperty("deploymentConfig");
+        int current=config.GetProperty("versionNumber").GetInt32();
+        string kind=ClosureRules.PrepareVersionKind(owner,current,s.PrivateVersion,s.PublicVersion,s.CloseVersion,terminalOnly);
+        if(!owner&&!terminalOnly&&kind=="UNVERIFIED"&&s.PublicRevision==0&&s.WorkspaceUpgradeVersion>0&&current==s.WorkspaceUpgradeVersion)
+            kind="WORKSPACE_UPGRADE";
+        s.ClosePrepareVersionKind=kind;
+        s.ClosePrepareManifestMatches=config.TryGetProperty("manifestFileName",out var manifest)&&manifest.GetString()=="appsscript";
+        s.ClosePrepareDescriptionMatches=config.TryGetProperty("description",out var description)&&description.GetString()==(owner?PrivateDescription:PublicDescription);
+        s.ClosePrepareIdentityMatches=Str(d,"deploymentId")==id&&(!config.TryGetProperty("scriptId",out var script)||script.GetString()==s.ScriptId);
+        save();
+        Require(s.ClosePrepareIdentityMatches,"DEPLOYMENT_ID_MISMATCH");
+        Require(kind!="UNVERIFIED","CLOSE_DEPLOYMENT_CHANGED");
+        Require(s.ClosePrepareManifestMatches,"CLOSE_PREPARE_MANIFEST_MISMATCH");
+        Require(ValidateDeployment(d,owner,current,id,false)==url,"ENDPOINT_MISMATCH");
+        s.ClosePrepareEndpointMatches=true;save();
+        if(kind=="TERMINAL")await VerifyFiles(CloseFiles(),current);
+        else if(kind=="WORKSPACE_UPGRADE")await VerifyFiles(Files(false,1),current);
+        else await VerifyAssets(owner,current);
+        s.ClosePrepareSourceVerified=true;save();
+        if(kind=="WORKSPACE_UPGRADE"){s.PublicRevision=1;s.PublicVersion=current;save();}
+        return current;
+    }
+    async Task<int> VerifyClosePreparation(bool owner,bool terminalOnly=false)
+    {
+        // Deployment changes can take longer to propagate than normal HTTP
+        // retries. Re-read only; never replay an ambiguous write here.
+        for(int attempt=1;;attempt++)
+        {
+            try{return await ReadVerifiedClosePreparation(owner,terminalOnly);}
+            catch(Exception e) when(attempt<ClosureRules.ArchiveReadAttempts&&
+                (Recovery.IsTransient(e)||e is ProbeFailure p&&ClosureRules.CanRecheckPrepareRead(p.Message)))
+            {
+                report("Checking Google’s deployment details again…");
+                await Task.Delay(ClosureRules.ArchiveReadDelayMs(attempt));
+            }
+        }
+    }
     public async Task PrepareClose()
     {
         Require(s.CloseRequested&&s.DeploymentsVerified&&!s.AwaitingSetup&&s.Pending.Length==0&&
             Safe(s.PublicId)&&Safe(s.PrivateId)&&s.PublicId!=s.PrivateId,"CLOSE_LOCAL_STATE_INVALID");
+        s.ClosePrepareStage="VERIFY_PROJECT";save();
         await VerifyTitle();
+        s.ClosePrepareStage="RECONCILE_VERSIONS";save();
         await ReconcileDeliveryForClose();
+        s.ClosePrepareStage="VERIFY_ORIGINAL_SOURCES";save();
         await VerifyAssets(true,s.PrivateVersion);
         await VerifyAssets(false,s.PublicVersion);
-        var priv=await Req(HttpMethod.Get,Project+"/deployments/"+s.PrivateId);
-        Require(ValidateDeployment(priv,true,s.PrivateVersion,s.PrivateId)==s.PrivateUrl,"ENDPOINT_MISMATCH");
+        await VerifyClosePreparation(true);
         string path=Project+"/deployments/"+s.PublicId;
-        var pub=await Req(HttpMethod.Get,path);
-        int current=pub.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();
-        if(s.PublicRevision==0&&s.WorkspaceUpgradeVersion>0&&current==s.WorkspaceUpgradeVersion)
-        {
-            await VerifyFiles(Files(false,1),current);
-            Require(ValidateDeployment(pub,false,current,s.PublicId,false)==s.PublicUrl,"ENDPOINT_MISMATCH");
-            s.PublicRevision=1;s.PublicVersion=current;save();
-        }
-        Require(current==s.PublicVersion||(s.CloseVersion>0&&current==s.CloseVersion),"CLOSE_DEPLOYMENT_CHANGED");
-        Require(ValidateDeployment(pub,false,current,s.PublicId)==s.PublicUrl,"ENDPOINT_MISMATCH");
+        int current=await VerifyClosePreparation(false);
         if(s.CloseVersion==0)
         {
             Require(!s.CloseVersionPending,"CLOSE_VERSION_WRITE_UNRESOLVED");
             // A response may be lost after uploading HEAD. Retry only if HEAD matches
             // the original public source or this exact terminal source.
+            s.ClosePrepareStage="VERIFY_TERMINAL_HEAD";save();
             var expected=CloseFiles();
             try{await VerifyAssets(false);}catch(ProbeFailure){try{await VerifyFiles(expected);}catch(ProbeFailure) when(s.DeliveryUpgradeRequested){await VerifyDeliveryHead();}catch(ProbeFailure) when(s.PublicRevision==0&&s.WorkspaceUpgradeRequested){await VerifyFiles(Files(false,1));}}
             await Req(HttpMethod.Put,Project+"/content",new {files=expected});
             await VerifyFiles(expected);
-            s.CloseVersionPending=true;save();
+            s.ClosePrepareStage="CREATE_TERMINAL_VERSION";s.CloseVersionPending=true;save();
             JsonElement ver;
             try{ver=await Req(HttpMethod.Post,Project+"/versions",new {description="IMA-1 terminal preview closure"});}
             catch(ProbeFailure ex) when(ex.Message=="GOOGLE_HTTP_401")
@@ -507,17 +557,15 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
             s.CloseVersion=ver.GetProperty("versionNumber").GetInt32();
             Require(s.CloseVersion>0,"CLOSE_VERSION_MISSING");s.CloseVersionPending=false;save();
         }
+        s.ClosePrepareStage="VERIFY_TERMINAL_SOURCE";save();
         await VerifyFiles(CloseFiles(),s.CloseVersion);
         if(current!=s.CloseVersion)
         {
+            s.ClosePrepareStage="UPDATE_TERMINAL_DEPLOYMENT";save();
             await Req(HttpMethod.Put,path,new {deploymentConfig=new {scriptId=s.ScriptId,versionNumber=s.CloseVersion,manifestFileName="appsscript",description=PublicDescription}});
         }
-        await Recovery.Run(async()=>
-        {
-            var observed=await Req(HttpMethod.Get,path);
-            Require(ValidateDeployment(observed,false,s.CloseVersion,s.PublicId)==s.PublicUrl,"CLOSE_DEPLOYMENT_UNVERIFIED");
-        },e=>e is ProbeFailure p&&(ClosureRules.CanRecheckArchiveRead(p.Message)||p.Message=="CLOSE_DEPLOYMENT_UNVERIFIED"),
-            ()=>report("Waiting for Google to confirm the terminal update…"));
+        await VerifyClosePreparation(false,true);
+        s.ClosePrepareStage="TERMINAL_VERIFIED";save();
     }
     async Task<JsonElement?> ReadDeployment(string path)
     {

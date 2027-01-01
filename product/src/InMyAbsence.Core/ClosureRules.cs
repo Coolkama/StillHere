@@ -17,6 +17,18 @@ public static class ClosureRules
         if(current==closeVersion)return "TERMINAL";
         return current==publicVersion?"ORIGINAL_PUBLIC":"UNVERIFIED";
     }
+
+    // Before closure, an exact known original or recorded terminal deployment
+    // may be verified. A terminal-only poll must not accept the old generation.
+    public static string PrepareVersionKind(bool owner,int current,int privateVersion,int publicVersion,int closeVersion,bool terminalOnly)
+    {
+        if(current<=0||privateVersion<=0||publicVersion<=0)return "UNVERIFIED";
+        if(owner)return !terminalOnly&&current==privateVersion?"OWNER":"UNVERIFIED";
+        if(closeVersion>0&&current==closeVersion)return "TERMINAL";
+        return !terminalOnly&&current==publicVersion?"ORIGINAL_PUBLIC":"UNVERIFIED";
+    }
+    public static bool CanRecheckPrepareRead(string status)=>CanRecheckArchiveRead(status)||
+        status is "CLOSE_DEPLOYMENT_CHANGED" or "CLOSE_PREPARE_MANIFEST_MISMATCH";
     public static bool CanRecheckArchiveRead(string status)=>status is
         "DEPLOYMENT_CONFIG_MISMATCH" or "CLOSE_ARCHIVE_UNEXPECTED_VERSION" or
         "DEPLOYMENT_ID_MISMATCH" or "UNEXPECTED_ACCESS" or "ENDPOINT_MISMATCH";

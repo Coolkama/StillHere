@@ -207,7 +207,7 @@ public sealed partial class MainActivity:Activity
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"verify","Check account access",()=>Finish(false));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        MutedLabel(diagnostic,"Version 0.5.2-preview",12);
+        MutedLabel(diagnostic,"Version 0.5.3-preview",12);
 
         var closeCard=Card(settingsPage);
         Label(closeCard,"Close your service",18,true);
@@ -640,13 +640,13 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-16",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-17",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
             state.SetupUiRevision,state.OnboardingActivityChoice,state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
             workspace=RedactedWorkspace(),
             delivery=new{state.PrivateRevision,state.PublicRevision,state.DeliveryUpgradeRequested,state.DeliveryAwaitingConsent,state.DeliveryAccessConfirmed,state.DeliveryStorageAccessConfirmed,state.DeliveryError,state.IntegratedOnboarding,versionPending=state.DeliveryVersionPendingRole.Length>0||state.IntegratedVersionPendingRole.Length>0||state.StorageRepairVersionPendingRole.Length>0,testStatus=deliveryReceipt?.GetProperty("testStatus").GetString()},
-            closure=new {state.CloseRequested,state.CloseVersionPending,state.CloseArchiveTarget,state.CloseArchiveVersionKind,state.CloseArchiveManifestMatches,state.CloseArchiveDescriptionMatches,state.CloseArchiveIdentityMatches,state.CloseArchiveSourceVerified,state.CloseArchiveReadbacks,state.ClosePublicDeleteAcknowledged,state.ClosePrivateDeleteAcknowledged,state.CloseServerConfirmed,state.CloseRuntimeAttempted,state.CloseRuntimeRevoked,state.ClosePublicArchived,state.ClosePrivateArchived,state.CloseManagementAttempted,state.CloseManagementRevoked,state.ClosePermissionsOwnerConfirmed,state.CloseCompleted},
+            closure=new {state.CloseRequested,state.CloseVersionPending,CloseTerminalVersionRecorded=state.CloseVersion>0,state.ClosePrepareStage,state.ClosePrepareVersionKind,state.ClosePrepareManifestMatches,state.ClosePrepareDescriptionMatches,state.ClosePrepareIdentityMatches,state.ClosePrepareEndpointMatches,state.ClosePrepareSourceVerified,state.ClosePrepareReadbacks,state.CloseArchiveTarget,state.CloseArchiveVersionKind,state.CloseArchiveManifestMatches,state.CloseArchiveDescriptionMatches,state.CloseArchiveIdentityMatches,state.CloseArchiveSourceVerified,state.CloseArchiveReadbacks,state.ClosePublicDeleteAcknowledged,state.ClosePrivateDeleteAcknowledged,state.CloseServerConfirmed,state.CloseRuntimeAttempted,state.CloseRuntimeRevoked,state.ClosePublicArchived,state.ClosePrivateArchived,state.CloseManagementAttempted,state.CloseManagementRevoked,state.ClosePermissionsOwnerConfirmed,state.CloseCompleted},
             observation=ActivityEngine.Read(this),usageAccess=ActivityEngine.HasAccess(this),
             preview=RedactedPreview(ActivitySync.Read(this))},new JsonSerializerOptions{WriteIndented=true});
         var clip=(global::Android.Content.ClipboardManager)GetSystemService(ClipboardService)!;

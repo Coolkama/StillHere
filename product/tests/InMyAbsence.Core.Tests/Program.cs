@@ -166,6 +166,18 @@ Check(SetupRecoveryRules.IsPreviewTitle(SetupRecoveryRules.NewTitlePrefix+"01234
 Check(SetupRecoveryRules.IsPreviewTitle("In-My-Absence-Preview-012345abcdef"),"old project identity retained");
 Check(!SetupRecoveryRules.IsPreviewTitle(SetupRecoveryRules.NewTitlePrefix+"012345abcdeg"),"reject inexact new project name");
 Check(SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT",SetupRecoveryRules.NewTitlePrefix+"012345abcdef",false,false),"new project name supports safe initial rejection recovery");
+Check(ClosureRules.PrepareVersionKind(true,2,2,3,0,false)=="OWNER","closure preflight accepts recorded owner");
+Check(ClosureRules.PrepareVersionKind(false,3,2,3,0,false)=="ORIGINAL_PUBLIC","preflight accepts exact public original without terminal");
+Check(ClosureRules.PrepareVersionKind(false,4,2,3,4,false)=="TERMINAL","preflight resumes recorded terminal");
+Check(ClosureRules.PrepareVersionKind(false,4,2,3,4,true)=="TERMINAL","terminal polling accepts recorded terminal only");
+Check(ClosureRules.PrepareVersionKind(false,3,2,3,4,true)=="UNVERIFIED","terminal polling rejects previous public");
+Check(ClosureRules.PrepareVersionKind(true,4,2,3,4,false)=="UNVERIFIED","owner cannot be terminal");
+Check(ClosureRules.PrepareVersionKind(false,5,2,3,4,false)=="UNVERIFIED","unknown public generation rejected");
+Check(ClosureRules.PrepareVersionKind(false,0,2,3,0,false)=="UNVERIFIED","no missing version acceptance");
+Check(ClosureRules.CanRecheckPrepareRead("CLOSE_DEPLOYMENT_CHANGED"),"read-only version check can re-read");
+Check(ClosureRules.CanRecheckPrepareRead("CLOSE_PREPARE_MANIFEST_MISMATCH"),"read-only manifest check can re-read");
+Check(!ClosureRules.CanRecheckPrepareRead("SOURCE_MISMATCH"),"source mismatch is not auto-retried");
+Check(!ClosureRules.CanRecheckPrepareRead("CLOSE_VERSION_WRITE_UNRESOLVED"),"ambiguous version write never retried");
 Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and recovery assertions. No phone evidence yet.");
 
 
