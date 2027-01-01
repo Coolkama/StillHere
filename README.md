@@ -1,30 +1,30 @@
 # In My Absence (formerly StillHere)
 
-A user-owned personal check-in and conditional message-release application. In My Absence helps people prepare messages and information for individuals or groups, with warnings and a grace period before any eligible release. A missed check-in does not establish why someone is unavailable.
+A user-owned personal check-in and conditional message-release application. Prepare individual or shared messages and attachments, with warnings and a grace period before any eligible release. A missed check-in does not establish why someone is unavailable.
 
-**Status: experimental backend and UI prototypes — do not enter real confidential content or activate real message delivery.**
+**Current checkpoint (1 January 2027): native Android IMA-PREVIEW-17 / 0.5.3-preview, versionCode 24.** On the owner's Samsung S25 Ultra, fresh onboarding, Google connection, optional automatic check-in setup, empty encrypted workspace synchronisation and manual preview check-in passed. The integrated owner-only delivery test has not yet been run. Real unattended monitoring and recipient delivery are disabled; use fictional test data only.
 
-**Naming decision (29 December 2026):** In My Absence is the approved working product name. Existing StillHere technical identifiers, deployment/test records and prototype assets remain unchanged pending a controlled branding update. See [name decision and preliminary IP searches](docs/Name-and-IP-Search.md).
+## Start here
+
+- [Current project handover](HANDOVER.md) — next session's starting point, current live evidence, remaining release gates and user decisions.
+- [Native Android product: implementation and test history](product/README.md) — active development line on `product/in-my-absence`.
+- [Stable signing and build instructions](product/docs/Signing.md).
+- [Preview 17 signed CI run](https://github.com/Coolkama/StillHere/actions/runs/53144015169) — 419 backend and 155 C# assertions, Android compile and permanent signer PASS. APK available to the owner in the private draft release.
+
+**Next:** leave this installation in place and exercise the complete fictional-message lifecycle (review, attachment, nonempty workspace sync, owner-only warning/reminder/message inbox test and inert release cancellation). Do not repeat accepted onboarding unnecessarily. Google consent verification, daily activation and safety/recovery remain public-release blockers.
 
 ## Architecture
 
-- Primary target: Android, using C#/.NET for Android; Windows support optional.
-- Independent Google Apps Script backend in each user's own Google account.
-- Script Properties for state; private Google Drive storage for future message/attachment management; MailApp for delivery.
-- Event-driven proof-of-life checks and one daily server-side monitor using calendar days (boundary details pending).
-- Goal: £0 developer-funded infrastructure, no developer-operated server.
+- Native C#/.NET Android; Windows optional.
+- Independent Google Apps Script backend, Drive and MailApp within each user's own Google account; £0 developer-funded infrastructure goal.
+- Encrypted device workspace and server-readable encrypted owner-only Drive copy; authenticated HMAC connection and activity receipts. This is not zero-knowledge encryption.
+- Optional qualifying unlock-based activity and manual check-ins. Server-side daily monitoring is intended but not active in the preview.
+- Mandatory safe closure, bounded known-condition recovery, warning/grace and release safeguards prior to production.
 
-## Project records
+## Historical design and experiment records
 
-- [Handover and design decisions](HANDOVER.md)
-- [Product name and preliminary intellectual-property searches](docs/Name-and-IP-Search.md)
-- [Backend experiment register](docs/Testing/Test-Register.md)
-- [UI prototype and approved product design](docs/UI-Prototype.md)
-- [Standalone responsive UI prototype v7](prototypes/ui/StillHere-v7.html) — download and open locally; example data only.
-- [Approved branding assets](prototypes/ui/assets/)
+- [Name decision and preliminary IP searches](docs/Name-and-IP-Search.md) — approved working name In My Absence; technical identifiers retain legacy names where necessary.
+- [Backend experiment register](docs/Testing/Test-Register.md), [SH-009 C# provisioning test](experiments/SH-009/StillHere.ProvisioningTest).
+- [UI prototype and product design](docs/UI-Prototype.md), [approved standalone v7 prototype](prototypes/ui/StillHere-v7.html) (example data, unconnected), [branding assets](prototypes/ui/assets/).
 
-The first eight proof-of-concept experiments passed their limited acceptance criteria. SH-009 demonstrated automated personal backend creation, deployment, upgrades, browser runtime consent, owner-only one-off email delivery and paired-device HMAC ping without Google OAuth. Cleanup/rollback, distribution and production safeguards remain open. Next: SH-010, private Google Drive storage and ownership. Recurring daily full lifecycle, production security, storage, attachments, Android activity detection and long-term delivery remain unverified.
-
-The UI prototype demonstrates first-run guidance, check-ins, warnings and grace periods, individual and shared group messages, independent release schedules, example contact selection, and attachments by filename only. It does not connect to a backend, access device contacts, or deliver messages. Android remains the primary production target; the HTML defines the intended experience rather than a final framework decision.
-
-No real personal content, API keys, or deployment URLs belong in this public repository. The original SH-001–008 editor prototype still needs a sanitised source export. The separate SH-009 C# provisioning test source is committed in [experiments/SH-009](experiments/SH-009/StillHere.ProvisioningTest).
+No real confidential content, personal identifiers, API credentials or live Google deployment URLs belong in this public repository. Earlier experiment records are historical, not the current implementation.
