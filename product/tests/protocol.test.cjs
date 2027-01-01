@@ -370,3 +370,33 @@ eq(unwrap(cc('deliveryStatus')).reason,'DELIVERY_ATTACHMENT_TOTAL');
 composer.deliveryDecrypt_=realDecrypt;
 eq(composerMail.length,3);
 console.log('PASS: '+checks+' protocol assertions including a 10 MiB encrypted attachment upload, decrypt, byte-for-byte owner-only mail, safe HTML and plain fallback.');
+
+// Revision 6 replaces rich delivery with plain text, including legacy Preview 18
+// links. The revision 5 source remains immutable for upgrade verification.
+const plainComposer=ctx(),plainMail=[];
+plainComposer.Drive=repair.Drive;plainComposer.Utilities=repair.Utilities;plainComposer.UrlFetchApp=repair.UrlFetchApp;
+plainComposer.ScriptApp.getOAuthToken=repair.ScriptApp.getOAuthToken;
+plainComposer.MailApp.sendEmail=m=>plainMail.push(m);
+vm.runInContext(prefix+common+'\n'+fs.readFileSync(dir+'PublicComposer.txt','utf8')+'\n'+fs.readFileSync(dir+'WorkspaceComposer.txt','utf8')+'\n'+fs.readFileSync(dir+'Schedule.txt','utf8')+'\n'+fs.readFileSync(dir+'Sjcl.txt','utf8')+'\n'+fs.readFileSync(dir+'DeliveryPlain.txt','utf8'),plainComposer);
+const pc=(op,payload='{}')=>plainComposer.doPost({postData:{contents:JSON.stringify(req(op,payload))}});
+eq(plainComposer.deliveryPlain_('<b>literal</b>\nLine 2',null),'<b>literal</b>\nLine 2');
+eq(plainComposer.deliveryPlain_('Hello', [{Kind:'B',Start:0,Length:5}]),'Hello');
+eq(plainComposer.deliveryPlain_('Visit here',[{Kind:'L',Start:6,Length:4,Url:'https://example.invalid/?a=1&b=2'}]),'Visit here\n\nLinks:\nhttps://example.invalid/?a=1&b=2');
+assert.throws(()=>plainComposer.deliveryPlain_('test',[{Kind:'L',Start:0,Length:4,Url:'javascript:alert(1)'}]),/DELIVERY_FORMAT_SCHEMA/);checks++;
+eq(unwrap(pc('workspaceStatus')).workspaceRevision,2);
+eq(unwrap(pc('deliveryStatus')).readVerified,true);
+eq(unwrap(pc('deliveryTest',JSON.stringify({confirm:'SEND_TEST_TO_ACCOUNT_OWNER',tag:larger.tag}))).testStatus,'TEST_SENT');
+eq(plainMail.length,0); // previous receipt is preserved, never replayed
+// A changed test workspace has its own explicit owner-only test.
+const legacySmall=JSON.parse(JSON.stringify(formattedEnvelope));
+const sample=Buffer.from([0,1,127,255]);
+legacySmall.Drafts[0].Content.Attachments[0].Bytes=sample.toString('base64');
+const legacyEncrypted=encryptWorkspace(legacySmall);
+eq(unwrap(pc('workspacePut',payload(2,legacyEncrypted.tag,legacyEncrypted.bytes))).workspaceRevision,3);
+const plainResult=unwrap(pc('deliveryTest',JSON.stringify({confirm:'SEND_TEST_TO_ACCOUNT_OWNER',tag:legacyEncrypted.tag})));
+eq(plainResult.testStatus,'TEST_SENT');eq(plainResult.realDeliveryEnabled,false);eq(plainResult.realMonitoringEnabled,false);
+eq(plainMail.length,3);eq(plainMail.every(m=>!Object.hasOwn(m,'htmlBody')),true);
+eq(plainMail[2].to,email);eq(plainMail[2].body.endsWith('Hello & <world>\nVisit here\n\nLinks:\nhttps://example.invalid/?a=1&b=2'),true);
+eq(Buffer.from(plainMail[2].attachments[0].bytes).equals(sample),true);
+eq(triggerCount,0);reject(pc('activateDelivery'));
+console.log('PASS: '+checks+' protocol assertions including revision 6 plain text, legacy links and receipts, and unchanged attachment bytes.');

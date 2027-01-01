@@ -30,6 +30,9 @@ public sealed class BackendState
     public int IntegratedPublicVersion {get;set;}
     public string IntegratedVersionPendingRole {get;set;}="";
     public string IntegratedVersionMarker {get;set;}="";
+    public int PlainPublicVersion {get;set;}
+    public string PlainVersionPendingRole {get;set;}="";
+    public string PlainVersionMarker {get;set;}="";
     public int ComposerPublicVersion {get;set;}
     public string ComposerVersionPendingRole {get;set;}="";
     public string ComposerVersionMarker {get;set;}="";
@@ -173,10 +176,10 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         Require(Regex.IsMatch(s.EnrolCommitment,@"\A[A-Za-z0-9+/]{43}=\z") && s.EnrolDeadline>0,"COMMITMENT_NOT_READY");
         var prefix="const ENROL_COMMITMENT="+JsonSerializer.Serialize(s.EnrolCommitment)+";\nconst ENROL_DEADLINE="+s.EnrolDeadline+";\n";
         int rev=revision??(owner?s.PrivateRevision:s.PublicRevision);
-        Require(owner?rev is 0 or 2 or 3:rev is 0 or 1 or 2 or 3 or 4 or 5,"DEPLOYMENT_REVISION_INVALID");
-        string code=prefix+Asset("Common.txt")+"\n"+Asset(owner?(rev==3?"OwnerIntegrated.txt":rev==2?"OwnerDelivery.txt":"Owner.txt"):rev==5?"PublicComposer.txt":rev==4?"PublicRepair.txt":rev==3?"PublicIntegrated.txt":rev==2?"PublicDelivery.txt":rev==1?"PublicWorkspace.txt":"Public.txt");
-        if(!owner&&rev==1||rev>=2)code+="\n"+Asset(rev==5?"WorkspaceComposer.txt":rev==4?"WorkspaceRepair.txt":"Workspace.txt")+"\n"+Asset("Schedule.txt");
-        if(rev>=2)code+="\n"+Asset("Sjcl.txt")+"\n"+Asset(rev==5?"DeliveryComposer.txt":rev>=3?"DeliveryIntegrated.txt":"Delivery.txt");
+        Require(owner?rev is 0 or 2 or 3:rev is 0 or 1 or 2 or 3 or 4 or 5 or 6,"DEPLOYMENT_REVISION_INVALID");
+        string code=prefix+Asset("Common.txt")+"\n"+Asset(owner?(rev==3?"OwnerIntegrated.txt":rev==2?"OwnerDelivery.txt":"Owner.txt"):rev>=5?"PublicComposer.txt":rev==4?"PublicRepair.txt":rev==3?"PublicIntegrated.txt":rev==2?"PublicDelivery.txt":rev==1?"PublicWorkspace.txt":"Public.txt");
+        if(!owner&&rev==1||rev>=2)code+="\n"+Asset(rev>=5?"WorkspaceComposer.txt":rev==4?"WorkspaceRepair.txt":"Workspace.txt")+"\n"+Asset("Schedule.txt");
+        if(rev>=2)code+="\n"+Asset("Sjcl.txt")+"\n"+Asset(rev==6?"DeliveryPlain.txt":rev==5?"DeliveryComposer.txt":rev>=3?"DeliveryIntegrated.txt":"Delivery.txt");
         List<FileAsset> files=[new("appsscript","JSON",Manifest(owner,rev)),new("Code","SERVER_JS",code)];
         if(owner)files.Add(new("Setup","HTML",Asset(rev==3?"SetupIntegrated.txt":rev==2?"DeliverySetup.txt":SetupPresentationRules.AssetName(s.SetupUiRevision))));
         return files.ToArray();
@@ -285,7 +288,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         // A crash or timeout cannot look like a definite HTTP 401 on the next launch.
         s.SetupUiRevision=SetupPresentationRules.CurrentRevision;
         // One full set of runtime scopes and features from the first deployment.
-        s.PrivateRevision=3;s.PublicRevision=5;s.IntegratedOnboarding=true;
+        s.PrivateRevision=3;s.PublicRevision=6;s.IntegratedOnboarding=true;
         s.WorkspaceUpgradeRequested=true;s.DeliveryUpgradeRequested=true;s.DeliveryAwaitingConsent=true;
         s.DeliveryStorageAccessConfirmed=false;s.DeliveryAccessConfirmed=false;
         s.Pending="CREATE_PROJECT";s.Status="CREATING_PROJECT";save();
@@ -363,7 +366,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     async Task VerifyDeliveryHead()
     {
         // Only exact known HEAD states from this product's two-stage migration.
-        var candidates=new[]{Files(false,0),Files(false,1),Files(true,0),Files(true,2),Files(false,2),Files(true,3),Files(false,3),Files(false,4),Files(false,5)};
+        var candidates=new[]{Files(false,0),Files(false,1),Files(true,0),Files(true,2),Files(false,2),Files(true,3),Files(false,3),Files(false,4),Files(false,5),Files(false,6)};
         foreach(var candidate in candidates)
         {
             try{await VerifyFiles(candidate);return;}
@@ -374,7 +377,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     public async Task UpgradeDelivery()
     {
         Require(!s.CloseRequested&&s.DeliveryUpgradeRequested&&s.DeploymentsVerified&&s.Pending.Length==0&&s.Status=="SETUP_COMPLETE"&&
-            s.PublicRevision is 0 or 1 or 2 or 3 or 4 or 5&&s.PrivateRevision is 0 or 2 or 3,"DELIVERY_UPGRADE_BLOCKED");
+            s.PublicRevision is 0 or 1 or 2 or 3 or 4 or 5 or 6&&s.PrivateRevision is 0 or 2 or 3,"DELIVERY_UPGRADE_BLOCKED");
         await VerifyTitle();await VerifyAssets(true,s.PrivateVersion);await VerifyAssets(false,s.PublicVersion);
         // Complete any old immutable migration whose write was interrupted before
         // creating revision 3. Never start a second project or deployment.
@@ -390,26 +393,30 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         }
         await UpgradeDeliveryRole(true,3);
         if(s.PublicRevision<4)await UpgradeDeliveryRole(false,4);
-        await UpgradeDeliveryRole(false,5);
+        // Finish a recorded interrupted revision 5, but skip it on ordinary revision 4 upgrades.
+        if(s.PublicRevision<5&&(s.ComposerVersionPendingRole.Length>0||s.ComposerPublicVersion>0))await UpgradeDeliveryRole(false,5);
+        await UpgradeDeliveryRole(false,6);
         s.WorkspaceUpgradeRequested=true;s.DeliveryAwaitingConsent=true;save();
     }
-    int TargetVersion(bool owner,int revision)=>revision==5?(owner?0:s.ComposerPublicVersion):revision==4?(owner?0:s.StorageRepairPublicVersion):revision==2?
+    int TargetVersion(bool owner,int revision)=>revision==6?(owner?0:s.PlainPublicVersion):revision==5?(owner?0:s.ComposerPublicVersion):revision==4?(owner?0:s.StorageRepairPublicVersion):revision==2?
         (owner?s.DeliveryOwnerVersion:s.DeliveryPublicVersion):(owner?s.IntegratedOwnerVersion:s.IntegratedPublicVersion);
     void RecordTargetVersion(bool owner,int revision,int value)
     {
         if(revision==2){if(owner)s.DeliveryOwnerVersion=value;else s.DeliveryPublicVersion=value;}
         else if(revision==3){if(owner)s.IntegratedOwnerVersion=value;else s.IntegratedPublicVersion=value;}
         else if(revision==4){Require(!owner,"DEPLOYMENT_REVISION_INVALID");s.StorageRepairPublicVersion=value;}
-        else{Require(!owner&&revision==5,"DEPLOYMENT_REVISION_INVALID");s.ComposerPublicVersion=value;}
+        else if(revision==5){Require(!owner,"DEPLOYMENT_REVISION_INVALID");s.ComposerPublicVersion=value;}
+        else{Require(!owner&&revision==6,"DEPLOYMENT_REVISION_INVALID");s.PlainPublicVersion=value;}
     }
-    string PendingRole(int revision)=>revision==5?s.ComposerVersionPendingRole:revision==4?s.StorageRepairVersionPendingRole:revision==2?s.DeliveryVersionPendingRole:s.IntegratedVersionPendingRole;
-    string VersionMarker(int revision)=>revision==5?s.ComposerVersionMarker:revision==4?s.StorageRepairVersionMarker:revision==2?s.DeliveryVersionMarker:s.IntegratedVersionMarker;
+    string PendingRole(int revision)=>revision==6?s.PlainVersionPendingRole:revision==5?s.ComposerVersionPendingRole:revision==4?s.StorageRepairVersionPendingRole:revision==2?s.DeliveryVersionPendingRole:s.IntegratedVersionPendingRole;
+    string VersionMarker(int revision)=>revision==6?s.PlainVersionMarker:revision==5?s.ComposerVersionMarker:revision==4?s.StorageRepairVersionMarker:revision==2?s.DeliveryVersionMarker:s.IntegratedVersionMarker;
     void RecordPending(int revision,string role,string marker)
     {
         if(revision==2){s.DeliveryVersionPendingRole=role;s.DeliveryVersionMarker=marker;}
         else if(revision==3){s.IntegratedVersionPendingRole=role;s.IntegratedVersionMarker=marker;}
         else if(revision==4){s.StorageRepairVersionPendingRole=role;s.StorageRepairVersionMarker=marker;}
-        else{Require(revision==5,"DEPLOYMENT_REVISION_INVALID");s.ComposerVersionPendingRole=role;s.ComposerVersionMarker=marker;}
+        else if(revision==5){s.ComposerVersionPendingRole=role;s.ComposerVersionMarker=marker;}
+        else{Require(revision==6,"DEPLOYMENT_REVISION_INVALID");s.PlainVersionPendingRole=role;s.PlainVersionMarker=marker;}
     }
     async Task UpgradeDeliveryRole(bool owner,int revision)
     {
@@ -424,7 +431,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         Require(ValidateDeployment(remote,owner,current,id,false)==url,"ENDPOINT_MISMATCH");
         if(oldRevision>=revision){Require(current==oldVersion,"DELIVERY_DEPLOYMENT_CHANGED");return;}
         var target=Files(owner,revision);
-        string markerPrefix=(revision==5?"IMA composer ":revision==4?"IMA storage repair ":revision==2?"IMA delivery ":"IMA integrated ")+role+" ";
+        string markerPrefix=(revision==6?"IMA plain text ":revision==5?"IMA composer ":revision==4?"IMA storage repair ":revision==2?"IMA delivery ":"IMA integrated ")+role+" ";
         if(targetVersion==0)
         {
             if(PendingRole(revision).Length>0)
@@ -471,7 +478,8 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
             int current=read.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();
             if(current==old||!owner&&s.CloseVersion>0&&current==s.CloseVersion)continue;
             if(!owner&&s.PublicRevision==0&&s.WorkspaceUpgradeVersion>0&&current==s.WorkspaceUpgradeVersion)continue;
-            int revision=!owner&&TargetVersion(owner,5)>0&&current==TargetVersion(owner,5)?5:
+            int revision=!owner&&TargetVersion(owner,6)>0&&current==TargetVersion(owner,6)?6:
+                !owner&&TargetVersion(owner,5)>0&&current==TargetVersion(owner,5)?5:
                 !owner&&TargetVersion(owner,4)>0&&current==TargetVersion(owner,4)?4:
                 TargetVersion(owner,3)>0&&current==TargetVersion(owner,3)?3:
                 TargetVersion(owner,2)>0&&current==TargetVersion(owner,2)?2:0;

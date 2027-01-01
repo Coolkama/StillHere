@@ -190,7 +190,8 @@ public sealed partial class MainActivity
         UpdateRecipientControls();
         groupConsent.Checked=existing is not null&&existing.Content.Recipients.Count>1&&DraftRules.GroupAcknowledged(existing);
         draftSubject=DraftField(form,"Subject",existing?.Content.Subject??"");
-        BuildBodyEditor(form,existing?.Content);
+        draftBody=DraftField(form,"Message",existing is null?"":MessageFormatting.PlainText(existing.Content),true);
+        draftBody.SetMinLines(8);
         Label(form,"Attachments",18,true);
         attachmentList=Page(form);
         chooseAttachment=DraftButton(form,"Choose a file",PickAttachment);
@@ -244,7 +245,7 @@ public sealed partial class MainActivity
     {
         var values=recipientInputs.Select(x=>new DraftRecipient(x.Name.Text??"",x.Email.Text??""));
         ReleaseSchedule? schedule=customSchedule.Checked?new ReleaseSchedule(ParseNumber(messageWarning),ParseNumber(messageGrace)):null;
-        return DraftRules.Normalize(draftSubject.Text??"",draftBody.Text??"",values,schedule,editingAttachments,ReadBodyMarks());
+        return DraftRules.Normalize(draftSubject.Text??"",draftBody.Text??"",values,schedule,editingAttachments);
     }
     void SaveEditedDraft(bool review)
     {
@@ -253,11 +254,11 @@ public sealed partial class MainActivity
         {
             var content=EditorContent();
             bool group=groupConsent?.Checked==true;
-            if(!IntegratedDeploymentsReady&&((content.Formatting?.Count??0)>0||
+            if(state.PublicRevision<5&&(
                content.Attachments?.Any(f=>f.Bytes.Length>512*1024)==true||
                LocalDraftStore.Read(this).Where(d=>d.Id!=(editingDraft?.Id??Guid.Empty)).Sum(d=>d.Content.Attachments?.Sum(f=>(long)f.Bytes.Length)??0)+
                (content.Attachments?.Sum(f=>(long)f.Bytes.Length)??0)>2*1024*1024))
-                throw new ArgumentException("Wait for your account update before saving larger files or formatted messages.");
+                throw new ArgumentException("Wait for your account update before saving larger files.");
             if(!review){PersistEditedDraft(content,false,null,group);return;}
             var prefs=LocalDraftStore.Preferences(this);
             ReleasePreparation.ValidateReady(content,prefs);

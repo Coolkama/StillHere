@@ -4,12 +4,18 @@ using System.Text.Json.Serialization;
 namespace InMyAbsence.Core;
 
 // Offsets use UTF-16, like Android's text selection and JavaScript strings.
-// No arbitrary HTML is stored: the server renders this bounded allowlist.
+// Compatibility only: Preview 18 saved formatting metadata. New messages are plain text.
 public sealed record BodyMark(string Kind,int Start,int Length,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? Url=null);
 
 public static class MessageFormatting
 {
+    // Preserve previously stored link destinations during plain-text editing.
+    public static string PlainText(DraftContent content)
+    {
+        var links=(Normalize(content.Body,content.Formatting)??[]).Where(m=>m.Kind=="L").OrderBy(m=>m.Start).Select(m=>m.Url).ToArray();
+        return links.Length==0?content.Body:content.Body+"\n\nLinks:\n"+string.Join("\n",links);
+    }
     public const int MaxMarks=128;
     public static bool SafeLink(string? url)=>url is not null&&url.Length<=512&&url.All(c=>c>=33&&c<=126)&&
         Regex.IsMatch(url,@"\Ahttps?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][^\s<>""'\\]*)?\z",RegexOptions.IgnoreCase)&&

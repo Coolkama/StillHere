@@ -14,7 +14,7 @@ public sealed partial class MainActivity
     TextView? deliveryStatusText;
     JsonElement? deliveryReceipt;
     bool deliveryResumeAttempted,integratedUpgradeAttempted;
-    bool IntegratedDeploymentsReady=>state.PublicRevision==5&&state.PrivateRevision==3;
+    bool IntegratedDeploymentsReady=>state.PublicRevision==6&&state.PrivateRevision==3;
     void BuildDeliverySettings(LinearLayout parent)
     {
         var card=Card(parent);

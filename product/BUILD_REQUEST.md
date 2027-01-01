@@ -33,3 +33,6 @@ Build correction: explicitly construct ReleaseSchedule to avoid target-typed rec
 1 January 2027 — 0.5.3-preview: resume blocked pre-server closure on existing installations with exact recorded deployment identity, immutable source/manifest, access and endpoint verification independent of mutable Google description; bounded read-only checks and redacted stage/field diagnostics. No new resources, skipped closure receipt, or permission escalation. Retain onboarding improvements and permanent signing.
 
 1 January 2027 — 0.6.0-preview (Preview 18): email-style native composer, trailing contact picker, safe rich formatting/plain fallback, simple saved-message review with separate group visibility, and 10 MiB opaque attachment/aggregate workspace allowance. Public revision 5 in-place update with immutable old source, existing owner deployment, unchanged scopes and pinned permanent signer. Keep real monitoring and recipient delivery disabled.
+
+
+1 January 2027 — 0.6.1-preview (Preview 19): owner-directed removal of message formatting controls and HTML delivery; retain plain-text composition, trailing contact pickers, simple review and 10 MiB attachment limits. Public revision 6 with immutable prior source and backwards-compatible handling of links from revision 5. Existing accounts and pinned signer unchanged; no real monitoring or delivery.

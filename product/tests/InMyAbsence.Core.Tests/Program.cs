@@ -107,6 +107,11 @@ Check(Refuses(()=>DraftRules.Normalize("Rich","hi",[],null,null,[new("B",1,2)]))
 Check(Refuses(()=>DraftRules.Normalize("Rich","😀",[],null,null,[new("B",0,1)])), "surrogate pair cannot be split");
 var richRoundtrip=System.Text.Json.JsonSerializer.Deserialize<DraftContent>(System.Text.Json.JsonSerializer.Serialize(rich))!;
 Check(richRoundtrip.Body==rich.Body&&richRoundtrip.Formatting!.SequenceEqual(rich.Formatting!),"rich formatting roundtrip");
+Check(MessageFormatting.PlainText(rich)=="Hello & world\n\nLinks:\nhttps://example.invalid/?a=1&b=2","legacy formatting removed but link destination preserved");
+var plainBody=DraftRules.Normalize("Plain",MessageFormatting.PlainText(rich),rich.Recipients);
+Check(plainBody.Formatting is null&&plainBody.Body.EndsWith("https://example.invalid/?a=1&b=2"),"new plain editor save needs no formatting metadata");
+var literal=DraftRules.Normalize("Literal","<b>literal</b>\nLine 2",rich.Recipients);
+Check(MessageFormatting.PlainText(literal)==literal.Body,"plain drafts retain exact text and line breaks");
 var confirmed=DraftRules.ConfirmReview(ready,ready[0].Id,1,now+31*86400000L,prefs).Single();
 Check(confirmed.Reviewed&&confirmed.Revision==1&&confirmed.LastReviewedAt==now+31*86400000L&&confirmed.UpdatedAt==now,"unchanged confirmation preserves delivery revision and original update time");
 Check(!ReleasePreparation.ReviewDue(confirmed,prefs,now+31*86400000L),"confirmation resets only its review age");
