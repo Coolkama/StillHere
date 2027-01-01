@@ -72,7 +72,9 @@ A single message is an independent unit of content, attachments, release policy 
 
 ## Contact selection
 
-Offer the user both **Choose from contacts** and manual entry. The prototype provides fictional, searchable example contacts and supports selecting one or several email addresses, populating blank rows without overwriting partially entered details, and skipping already selected addresses.
+Offer the user both **Choose from contacts** and manual entry.
+
+**Native layout requirement (owner, 1 January 2027):** place a small contact/address-book icon button at the trailing end of each manually editable email-address entry, rather than a separate full-width contact-picker action. It acts on that specific field/recipient row, opens Android's native email/contact chooser, and fills the chosen address (and associated name, if present). Preserve normal manual typing, a suitably sized accessible touch target and a descriptive accessibility label; a cancelled chooser leaves the existing value unchanged. Apply the pattern consistently to address fields where selecting a contact is appropriate and permitted; existing owner-address and group-visibility safety validations remain unchanged. The prototype provides fictional, searchable example contacts and supports selecting one or several email addresses, populating blank rows without overwriting partially entered details, and skipping already selected addresses.
 
 For production Android integration, prefer the platform contact chooser and only retrieve the name and specifically chosen email address(es) for the recipients selected by the user. No indiscriminate import, synchronisation, or broad contacts access unless a separately justified requirement is agreed. Handle missing/multiple email addresses, cancelled picks, permission denial and manual entry gracefully; confirm the visible recipient list before saving. This is a design requirement, not evidence that a particular Android contact API or permission flow has been implemented.
 
