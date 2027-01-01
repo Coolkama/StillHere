@@ -36,6 +36,11 @@ public sealed partial class MainActivity:Activity
     readonly Dictionary<string,Button> navigationButtons=[];
     string currentPage="home";
     int setupStep;
+    LinearLayout setupProgressCard=null!;
+    ProgressBar setupProgressBar=null!;
+    TextView setupProgressText=null!,setupProgressCount=null!,usageChoiceStatus=null!;
+    TextView[] setupMilestones=[];
+    bool googleAuthorizedThisSession,onboardingObservationAttempted;
     static readonly Color Green=Color.ParseColor("#2F795F");
     static readonly Color Ink=Color.ParseColor("#183A33");
     static readonly Color Sage=Color.ParseColor("#EDF3EE");
@@ -56,7 +61,7 @@ public sealed partial class MainActivity:Activity
         try{state=JsonSerializer.Deserialize<BackendState>(Prefs.GetString("state","{}")!)??throw new InvalidOperationException();}
         catch{state=new BackendState{Pending="LOCAL_STATE_UNREADABLE",Status="STOPPED"};}
         // Navigation only: the persisted backend, connection, keystore and activity stores are unchanged.
-        setupStep=state.Status=="READY"&&state.Title.Length==0&&state.Pending.Length==0?0:2;
+        setupStep=state.Status=="READY"&&state.Title.Length==0&&state.Pending.Length==0?OnboardingRules.ResumeStep(state.OnboardingActivityChoice):2;
         var shell=new LinearLayout(this){Orientation=Orientation.Vertical};
         shell.SetBackgroundColor(PageBackground);
         // Android 15+ draws edge-to-edge. Keep the workspace above actual system/IME insets.
@@ -95,7 +100,7 @@ public sealed partial class MainActivity:Activity
         header.AddView(brand);
         shell.AddView(header,0);
         progress=Label(layout,"",14);progress.SetPadding(0,Dp(5),0,0);progress.Visibility=ViewStates.Gone;
-        progress.TextChanged+=(_,_)=>progress.Visibility=string.IsNullOrWhiteSpace(progress.Text)?ViewStates.Gone:ViewStates.Visible;
+        progress.TextChanged+=(_,_)=>RenderSetupProgress();
 
         accountAccessProblem=Card(layout);
         Label(accountAccessProblem,"Account access needs attention",18,true);
@@ -115,24 +120,39 @@ public sealed partial class MainActivity:Activity
 
         checkInIntroCard=Card(setupPage);
         WizardStep(checkInIntroCard,2);
-        Label(checkInIntroCard,"Your check-ins",25,true);
-        Label(checkInIntroCard,"A tap on I'm here lets you confirm your activity. You can also choose to let your phone register qualifying activity automatically.",16);
-        Label(checkInIntroCard,"Automatic activity is optional. You can change your choice at any time. Phone activity cannot tell us who is using the phone.",15);
-        Add(checkInIntroCard,"checkInNext","Continue",()=>SetupStep(2));
+        Label(checkInIntroCard,"Let your phone check in for you.",25,true);
+        Label(checkInIntroCard,"When you unlock your phone, In My Absence can register qualifying activity automatically, without you needing to open the app.",16);
+        Label(checkInIntroCard,"In Android’s Usage Access settings, select In My Absence and allow access. We only use qualifying unlock times, not your messages or what you do in other apps.",15);
+        Label(checkInIntroCard,"Automatic check-ins are optional and cannot tell us who is using your phone. You can change your choice at any time.",14);
+        usageChoiceStatus=MutedLabel(checkInIntroCard,"",14);
+        Add(checkInIntroCard,"checkInNext","Enable automatic check-ins",ChooseAutomaticCheckIns);
+        Add(checkInIntroCard,"checkInManual","I’ll check in manually",()=>ChooseCheckInMode(OnboardingRules.Manual));
         Add(checkInIntroCard,"checkInBack","Back",()=>SetupStep(0));
 
         connectCard=Card(setupPage);
         WizardStep(connectCard,3);
         Label(connectCard,"Your Google account",25,true);
         Label(connectCard,"In My Absence uses your Google account to store your messages and files, record check-ins and, when activated in a future version, send your messages. We’ll set everything up privately on your account now.",16);
-        status=Label(connectCard,"",17,true);
         Add(connectCard,"start","Connect my Google account",()=>Confirm("Connect your Google account?","In My Absence will set up its own folder and service privately on your Google account. Google asks for permission to create the service, read and write its own files, send email, and run scheduled tasks. It may show two sets of permissions. Your messages and files will be encrypted. In this preview, only an explicit test can send emails to you; real delivery and scheduled tasks remain off.",StartSetup));
-        Add(connectCard,"retrySetup","Resume connection",StartSetup);
-        Add(connectCard,"continue","Continue Google setup",OpenSetup);
-        Add(connectCard,"setupCheck","Check account setup",()=>Finish(false));
-        Add(connectCard,"settings","Open Google Apps Script settings",()=>StartActivity(new Intent(Intent.ActionView,global::Android.Net.Uri.Parse("https://script.google.com/home/usersettings"))));
         Add(connectCard,"connectBack","Back",()=>SetupStep(1));
-        Add(connectCard,"setupCopy","Copy redacted diagnostics",Copy);
+
+        setupProgressCard=Card(setupPage);
+        Label(setupProgressCard,"Setting up In My Absence",25,true);
+        Label(setupProgressCard,"In My Absence is being set up privately on your Google account.",15);
+        setupProgressBar=new ProgressBar(this,null,global::Android.Resource.Attribute.ProgressBarStyleHorizontal){Max=4};
+        setupProgressBar.ProgressTintList=global::Android.Content.Res.ColorStateList.ValueOf(Green);
+        setupProgressBar.ProgressBackgroundTintList=global::Android.Content.Res.ColorStateList.ValueOf(Line);
+        setupProgressCard.AddView(setupProgressBar,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,Dp(12)));
+        setupProgressCount=MutedLabel(setupProgressCard,"",12);
+        setupProgressText=Label(setupProgressCard,"Connecting to Google…",15,true);
+        setupMilestones=new[]{"Google account access","Create your personal service","Connect this phone","Prepare message storage and email access"}.Select(x=>MutedLabel(setupProgressCard,x,14)).ToArray();
+        status=Label(setupProgressCard,"",15,true);
+        Add(setupProgressCard,"startAgain","Connect my Google account",StartSetup);
+        Add(setupProgressCard,"retrySetup","Resume connection",StartSetup);
+        Add(setupProgressCard,"continue","Continue Google setup",OpenSetup);
+        Add(setupProgressCard,"setupCheck","Check account setup",()=>Finish(false));
+        Add(setupProgressCard,"settings","Open Google Apps Script settings",()=>StartActivity(new Intent(Intent.ActionView,global::Android.Net.Uri.Parse("https://script.google.com/home/usersettings"))));
+        Add(setupProgressCard,"setupCopy","Copy redacted diagnostics",Copy);
 
         homePage=Page(layout);
         Heading(homePage,"","Good to see you.","Decide what to share, who receives it and when.");
@@ -187,7 +207,7 @@ public sealed partial class MainActivity:Activity
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"verify","Check account access",()=>Finish(false));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        MutedLabel(diagnostic,"Version 0.5.1-preview",12);
+        MutedLabel(diagnostic,"Version 0.5.2-preview",12);
 
         var closeCard=Card(settingsPage);
         Label(closeCard,"Close your service",18,true);
@@ -238,6 +258,13 @@ public sealed partial class MainActivity:Activity
                 if(!autoCloseResumed&&!state.CloseCompleted&&!PermissionCheckRequired&&!state.CloseVersionPending)CloseService();
                 return;
             }
+            if(state.OnboardingActivityChoice==OnboardingRules.Requested&&state.Status=="READY"&&state.Title.Length==0&&state.Pending.Length==0)
+            {
+                if(ActivityEngine.HasAccess(this)){ChooseCheckInMode(OnboardingRules.Automatic);}
+                else{setupStep=1;Refresh();}
+            }
+            if(state.Status=="SETUP_COMPLETE"&&!state.AwaitingSetup&&state.OnboardingActivityChoice==OnboardingRules.Automatic&&!onboardingObservationAttempted)
+            {ActivityAction(StartChosenObservation);return;}
             if(state.CanRetryRejectedCreate()&&!autoSetupResumed){StartSetup();return;}
             if(state.AwaitingSetup&&state.DeploymentsVerified&&state.Pending.Length==0){
                 if(!state.IntegratedOnboarding||!deliveryResumeAttempted){deliveryResumeAttempted=true;Finish(true);}
@@ -283,6 +310,62 @@ public sealed partial class MainActivity:Activity
         if(state.Title.Length>0||state.Pending.Length>0||state.AwaitingSetup||state.Status!="READY")step=2;
         setupStep=step;Refresh();contentScroll.ScrollTo(0,0);
     }
+    void ChooseCheckInMode(string choice)
+    {
+        if(busy||state.CloseRequested||state.Title.Length>0||state.Pending.Length>0||state.Status!="READY")return;
+        state.OnboardingActivityChoice=choice;Save();SetupStep(2);
+    }
+    void ChooseAutomaticCheckIns()
+    {
+        if(busy||state.CloseRequested)return;
+        if(ActivityEngine.HasAccess(this)){ChooseCheckInMode(OnboardingRules.Automatic);return;}
+        state.OnboardingActivityChoice=OnboardingRules.Requested;Save();Refresh();
+        try{StartActivity(new Intent(global::Android.Provider.Settings.ActionUsageAccessSettings));}
+        catch{usageChoiceStatus.Text="Open Usage Access in Android Settings, or choose manual check-ins.";}
+    }
+    async Task StartChosenObservation()
+    {
+        if(state.OnboardingActivityChoice!=OnboardingRules.Automatic||onboardingObservationAttempted||
+           state.CloseRequested||state.Status!="SETUP_COMPLETE"||state.AwaitingSetup||state.Pending.Length>0)return;
+        onboardingObservationAttempted=true;
+        if(!ActivityEngine.HasAccess(this))
+        {
+            state.OnboardingActivityChoice=OnboardingRules.Manual;Save();
+            progress.Text="Phone activity access is off. You can enable automatic check-ins under Check-ins.";return;
+        }
+        try
+        {
+            await ActivitySync.StartObservation(this);
+            state.OnboardingActivityChoice=OnboardingRules.Activated;Save();
+        }
+        catch
+        {
+            // A failed optional observer must not invalidate verified Google setup.
+            // Do not automatically restart after the user later stops it.
+            state.OnboardingActivityChoice=OnboardingRules.Manual;Save();
+            progress.Text="Automatic check-ins could not start. You can enable them under Check-ins.";return;
+        }
+        try{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);}
+        catch{progress.Text="Automatic check-ins are enabled. Check the activity status if needed.";}
+    }
+    void RenderSetupProgress()
+    {
+        if(setupProgressCard is null||setupProgressText is null)return;
+        bool shown=setupProgressCard.Visibility==ViewStates.Visible&&setupPage.Visibility==ViewStates.Visible;
+        progress.Visibility=!shown&&!string.IsNullOrWhiteSpace(progress.Text)?ViewStates.Visible:ViewStates.Gone;
+        if(!shown)return;
+        bool connected=false;try{connected=Device.Read(this).Connected;}catch{}
+        int completed=OnboardingRules.CompletedMilestones(googleAuthorizedThisSession||state.ScriptId.Length>0||state.DeploymentsVerified,state.DeploymentsVerified,connected,state.DeliveryAccessConfirmed&&!state.AwaitingSetup);
+        setupProgressBar.Progress=completed;
+        setupProgressCount.Text=completed+" of 4 completed";
+        setupProgressText.Text=completed==4?"Setup complete.":string.IsNullOrWhiteSpace(progress.Text)?state.AwaitingSetup?"Continue with Google to finish setting up.":"Your setup progress is saved.":progress.Text;
+        string[] labels=["Google account access","Create your personal service","Connect this phone","Prepare message storage and email access"];
+        for(int i=0;i<setupMilestones.Length;i++)
+        {
+            setupMilestones[i].Text=(i<completed?"✓  ":i==completed?"•  ":"○  ")+labels[i];
+            setupMilestones[i].SetTextColor(i<completed?Green:i==completed?Ink:Muted);
+        }
+    }
     void Navigate(string page)
     {
         if(busy||state.CloseRequested||state.Status!="SETUP_COMPLETE"||!navigationButtons.ContainsKey(page))return;
@@ -297,7 +380,10 @@ public sealed partial class MainActivity:Activity
         if(!complete&&(state.Title.Length>0||state.Pending.Length>0||state.AwaitingSetup||state.Status!="READY"))setupStep=2;
         welcomeCard.Visibility=setupStep==0?ViewStates.Visible:ViewStates.Gone;
         checkInIntroCard.Visibility=setupStep==1?ViewStates.Visible:ViewStates.Gone;
-        connectCard.Visibility=setupStep==2?ViewStates.Visible:ViewStates.Gone;
+        bool showProgress=setupStep==2&&!complete&&!state.CloseRequested&&(busy||state.Status!="READY"||state.Title.Length>0||state.Pending.Length>0||state.AwaitingSetup);
+        connectCard.Visibility=setupStep==2&&!showProgress?ViewStates.Visible:ViewStates.Gone;
+        setupProgressCard.Visibility=showProgress?ViewStates.Visible:ViewStates.Gone;
+        RenderSetupProgress();
         homePage.Visibility=complete&&currentPage=="home"?ViewStates.Visible:ViewStates.Gone;
         messagesPage.Visibility=complete&&currentPage=="messages"?ViewStates.Visible:ViewStates.Gone;
         activityPage.Visibility=complete&&currentPage=="activity"?ViewStates.Visible:ViewStates.Gone;
@@ -386,7 +472,7 @@ public sealed partial class MainActivity:Activity
     void Add(LinearLayout parent,string key,string title,Action action)
     {
         var b=new Button(this){Text=title,TextSize=14};b.SetAllCaps(false);Flat(b);
-        bool primary=key is "start" or "continue" or "manual" or "manualActivity" or "observe" or "welcomeNext" or "checkInNext";
+        bool primary=key is "start" or "startAgain" or "continue" or "manual" or "manualActivity" or "observe" or "welcomeNext" or "checkInNext";
         b.SetTextColor(primary?Color.White:Ink);
         b.Background=Rounded(primary?Green:Sage,primary?Green:Line,10);
         b.SetMinHeight(Dp(46));b.SetPadding(Dp(10),Dp(9),Dp(10),Dp(9));
@@ -419,6 +505,9 @@ public sealed partial class MainActivity:Activity
         homeHeadline.Text=activityHeadline.Text=d.Connected?"Your check-in":"Check-in unavailable";
         foreach(var b in buttons.Values)b.Enabled=!busy;
         buttons["start"].Visibility=state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
+        buttons["startAgain"].Visibility=!busy&&state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
+        usageChoiceStatus.Text=state.OnboardingActivityChoice==OnboardingRules.Requested&&!ActivityEngine.HasAccess(this)?"Usage access has not been enabled yet. You can try again or continue manually.":ActivityEngine.HasAccess(this)?"Phone activity access is available. Choose automatic check-ins to use it.":"";
+        usageChoiceStatus.Visibility=string.IsNullOrWhiteSpace(usageChoiceStatus.Text)?ViewStates.Gone:ViewStates.Visible;
         buttons["retrySetup"].Visibility=state.CanRetryRejectedCreate()?ViewStates.Visible:ViewStates.Gone;
         buttons["continue"].Visibility=state.AwaitingSetup&&state.DeploymentsVerified&&(!state.IntegratedOnboarding||!d.Connected||AccountPermissionFailure(state.DeliveryError))?ViewStates.Visible:ViewStates.Gone;
         buttons["setupCheck"].Visibility=state.AwaitingSetup&&state.IntegratedOnboarding&&d.Connected?ViewStates.Visible:ViewStates.Gone;
@@ -467,10 +556,11 @@ public sealed partial class MainActivity:Activity
     {
         bool retry=state.CanRetryRejectedCreate();
         if(busy||state.CloseRequested||(!retry&&(state.Title.Length>0||state.Pending.Length>0)))return;
-        autoSetupResumed=true;busy=true;Refresh();progress.Text="Connecting to Google…";bool open=false;
+        autoSetupResumed=true;busy=true;progress.Text="Connecting to Google…";Refresh();contentScroll.ScrollTo(0,0);bool open=false;
         try
         {
             string token=await Authorize();
+            googleAuthorizedThisSession=true;RenderSetupProgress();
             if(retry)
             {
                 progress.Text="Refreshing account access…";
@@ -540,6 +630,8 @@ public sealed partial class MainActivity:Activity
                     catch(Exception e){RecordDeliveryFailure(e);}
                 }
                 else{state.AwaitingSetup=false;Save();progress.Text="";}
+                RenderSetupProgress();
+                await StartChosenObservation();
             }
             else{progress.Text=state.AwaitingSetup?"Account access needs attention. If Google is asking for permission, continue there.":"Account access needs attention. Check your Google permissions.";}
         }
@@ -548,8 +640,8 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-15",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
-            state.SetupUiRevision,state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-16",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
+            state.SetupUiRevision,state.OnboardingActivityChoice,state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
             workspace=RedactedWorkspace(),

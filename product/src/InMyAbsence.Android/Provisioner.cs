@@ -9,6 +9,7 @@ public sealed class ProbeFailure(string reason):Exception(reason);
 public sealed class BackendState
 {
     public string Title {get;set;}="";
+    public string OnboardingActivityChoice {get;set;}="";
     public string ScriptId {get;set;}="";
     public string PrivateId {get;set;}="";
     public string PrivateUrl {get;set;}="";
@@ -214,7 +215,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     }
     async Task VerifyTitle()
     {
-        Require(Safe(s.ScriptId)&&s.Title.StartsWith("In-My-Absence-Preview-",StringComparison.Ordinal),"INVALID_LOCAL_PROJECT");
+        Require(Safe(s.ScriptId)&&SetupRecoveryRules.IsPreviewTitle(s.Title),"INVALID_LOCAL_PROJECT");
         var j=await Req(HttpMethod.Get,Project);
         Require(Str(j,"scriptId")==s.ScriptId&&Str(j,"title")==s.Title,"PROJECT_IDENTITY_MISMATCH");
     }
@@ -267,7 +268,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     {
         bool retry=s.CanRetryRejectedCreate();
         Require(!s.CloseRequested&&(retry||(s.Title.Length==0&&s.Pending.Length==0)),"ALREADY_ATTEMPTED");
-        if(!retry)s.Title="In-My-Absence-Preview-"+Guid.NewGuid().ToString("N")[..12];
+        if(!retry)s.Title=SetupRecoveryRules.NewTitlePrefix+Guid.NewGuid().ToString("N")[..12];
         // Before EACH POST, replace the retryable status with an unresolved-write fence.
         // A crash or timeout cannot look like a definite HTTP 401 on the next launch.
         s.SetupUiRevision=SetupPresentationRules.CurrentRevision;

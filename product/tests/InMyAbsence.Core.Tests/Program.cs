@@ -153,6 +153,19 @@ bool tamperRejected=false;
 wsPacked[^1]^=1;
 try{WorkspaceCrypto.Decrypt(workspaceKey,wsPacked);}catch(System.Security.Cryptography.CryptographicException){tamperRejected=true;}
 Check(tamperRejected,"workspace ciphertext tampering fails authentication");
+Check(OnboardingRules.ResumeStep("")==0,"fresh onboarding begins at welcome");
+Check(OnboardingRules.ResumeStep(OnboardingRules.Requested)==1,"permission flow resumes at check-in choice");
+Check(OnboardingRules.ResumeStep(OnboardingRules.Manual)==2,"manual choice resumes at Google connection");
+Check(OnboardingRules.ResumeStep(OnboardingRules.Automatic)==2,"automatic selection resumes at Google connection");
+Check(OnboardingRules.CompletedMilestones(false,true,true,true)==0,"no progress before account access");
+Check(OnboardingRules.CompletedMilestones(true,false,true,true)==1,"no progress before verified deployments");
+Check(OnboardingRules.CompletedMilestones(true,true,false,true)==2,"no progress before phone connection");
+Check(OnboardingRules.CompletedMilestones(true,true,true,false)==3,"no completion before verified storage and delivery");
+Check(OnboardingRules.CompletedMilestones(true,true,true,true)==4,"all setup evidence present");
+Check(SetupRecoveryRules.IsPreviewTitle(SetupRecoveryRules.NewTitlePrefix+"012345abcdef"),"human-readable new project name");
+Check(SetupRecoveryRules.IsPreviewTitle("In-My-Absence-Preview-012345abcdef"),"old project identity retained");
+Check(!SetupRecoveryRules.IsPreviewTitle(SetupRecoveryRules.NewTitlePrefix+"012345abcdeg"),"reject inexact new project name");
+Check(SetupRecoveryRules.CanRetryRejectedCreate("GOOGLE_HTTP_401","CREATE_PROJECT",SetupRecoveryRules.NewTitlePrefix+"012345abcdef",false,false),"new project name supports safe initial rejection recovery");
 Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and recovery assertions. No phone evidence yet.");
 
 
