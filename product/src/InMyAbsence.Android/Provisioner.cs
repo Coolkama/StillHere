@@ -29,6 +29,9 @@ public sealed class BackendState
     public int IntegratedPublicVersion {get;set;}
     public string IntegratedVersionPendingRole {get;set;}="";
     public string IntegratedVersionMarker {get;set;}="";
+    public int StorageRepairPublicVersion {get;set;}
+    public string StorageRepairVersionPendingRole {get;set;}="";
+    public string StorageRepairVersionMarker {get;set;}="";
     [System.Text.Json.Serialization.JsonIgnore]
     public bool BlockingDeliverySync=>DeliveryAwaitingConsent&&!DeliveryStorageAccessConfirmed;
     public int DeliveryOwnerVersion {get;set;}
@@ -63,6 +66,8 @@ public sealed class BackendState
     public bool CloseArchiveIdentityMatches {get;set;}
     public bool CloseArchiveSourceVerified {get;set;}
     public int CloseArchiveReadbacks {get;set;}
+    public bool ClosePublicDeleteAcknowledged {get;set;}
+    public bool ClosePrivateDeleteAcknowledged {get;set;}
     public bool CloseServerConfirmed {get;set;}
     public bool CloseRuntimeAttempted {get;set;}
     public bool CloseRuntimeRevoked {get;set;}
@@ -155,10 +160,10 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         Require(Regex.IsMatch(s.EnrolCommitment,@"\A[A-Za-z0-9+/]{43}=\z") && s.EnrolDeadline>0,"COMMITMENT_NOT_READY");
         var prefix="const ENROL_COMMITMENT="+JsonSerializer.Serialize(s.EnrolCommitment)+";\nconst ENROL_DEADLINE="+s.EnrolDeadline+";\n";
         int rev=revision??(owner?s.PrivateRevision:s.PublicRevision);
-        Require(owner?rev is 0 or 2 or 3:rev is 0 or 1 or 2 or 3,"DEPLOYMENT_REVISION_INVALID");
-        string code=prefix+Asset("Common.txt")+"\n"+Asset(owner?(rev==3?"OwnerIntegrated.txt":rev==2?"OwnerDelivery.txt":"Owner.txt"):rev==3?"PublicIntegrated.txt":rev==2?"PublicDelivery.txt":rev==1?"PublicWorkspace.txt":"Public.txt");
-        if(!owner&&rev==1||rev>=2)code+="\n"+Asset("Workspace.txt")+"\n"+Asset("Schedule.txt");
-        if(rev>=2)code+="\n"+Asset("Sjcl.txt")+"\n"+Asset(rev==3?"DeliveryIntegrated.txt":"Delivery.txt");
+        Require(owner?rev is 0 or 2 or 3:rev is 0 or 1 or 2 or 3 or 4,"DEPLOYMENT_REVISION_INVALID");
+        string code=prefix+Asset("Common.txt")+"\n"+Asset(owner?(rev==3?"OwnerIntegrated.txt":rev==2?"OwnerDelivery.txt":"Owner.txt"):rev==4?"PublicRepair.txt":rev==3?"PublicIntegrated.txt":rev==2?"PublicDelivery.txt":rev==1?"PublicWorkspace.txt":"Public.txt");
+        if(!owner&&rev==1||rev>=2)code+="\n"+Asset(rev==4?"WorkspaceRepair.txt":"Workspace.txt")+"\n"+Asset("Schedule.txt");
+        if(rev>=2)code+="\n"+Asset("Sjcl.txt")+"\n"+Asset(rev>=3?"DeliveryIntegrated.txt":"Delivery.txt");
         List<FileAsset> files=[new("appsscript","JSON",Manifest(owner,rev)),new("Code","SERVER_JS",code)];
         if(owner)files.Add(new("Setup","HTML",Asset(rev==3?"SetupIntegrated.txt":rev==2?"DeliverySetup.txt":SetupPresentationRules.AssetName(s.SetupUiRevision))));
         return files.ToArray();
@@ -189,6 +194,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     async Task<JsonElement> ReqOnce(HttpMethod method,string path,object? obj)
     {
         using var req=new HttpRequestMessage(method,path);req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",activeToken);
+        if(method==HttpMethod.Get)req.Headers.CacheControl=new CacheControlHeaderValue{NoCache=true,NoStore=true};
         if(obj is not null)req.Content=new StringContent(JsonSerializer.Serialize(obj),Encoding.UTF8,"application/json");
         using var r=await Transport.Management.SendAsync(req);
         var raw=await r.Content.ReadAsStringAsync();
@@ -266,7 +272,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         // A crash or timeout cannot look like a definite HTTP 401 on the next launch.
         s.SetupUiRevision=SetupPresentationRules.CurrentRevision;
         // One full set of runtime scopes and features from the first deployment.
-        s.PrivateRevision=3;s.PublicRevision=3;s.IntegratedOnboarding=true;
+        s.PrivateRevision=3;s.PublicRevision=4;s.IntegratedOnboarding=true;
         s.WorkspaceUpgradeRequested=true;s.DeliveryUpgradeRequested=true;s.DeliveryAwaitingConsent=true;
         s.DeliveryStorageAccessConfirmed=false;s.DeliveryAccessConfirmed=false;
         s.Pending="CREATE_PROJECT";s.Status="CREATING_PROJECT";save();
@@ -344,7 +350,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     async Task VerifyDeliveryHead()
     {
         // Only exact known HEAD states from this product's two-stage migration.
-        var candidates=new[]{Files(false,0),Files(false,1),Files(true,0),Files(true,2),Files(false,2),Files(true,3),Files(false,3)};
+        var candidates=new[]{Files(false,0),Files(false,1),Files(true,0),Files(true,2),Files(false,2),Files(true,3),Files(false,3),Files(false,4)};
         foreach(var candidate in candidates)
         {
             try{await VerifyFiles(candidate);return;}
@@ -355,7 +361,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
     public async Task UpgradeDelivery()
     {
         Require(!s.CloseRequested&&s.DeliveryUpgradeRequested&&s.DeploymentsVerified&&s.Pending.Length==0&&s.Status=="SETUP_COMPLETE"&&
-            s.PublicRevision is 0 or 1 or 2 or 3&&s.PrivateRevision is 0 or 2 or 3,"DELIVERY_UPGRADE_BLOCKED");
+            s.PublicRevision is 0 or 1 or 2 or 3 or 4&&s.PrivateRevision is 0 or 2 or 3,"DELIVERY_UPGRADE_BLOCKED");
         await VerifyTitle();await VerifyAssets(true,s.PrivateVersion);await VerifyAssets(false,s.PublicVersion);
         // Complete any old immutable migration whose write was interrupted before
         // creating revision 3. Never start a second project or deployment.
@@ -365,23 +371,29 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         {
             await UpgradeDeliveryRole(true,2);await UpgradeDeliveryRole(false,2);
         }
+        if(s.IntegratedVersionPendingRole.Length>0||s.IntegratedOwnerVersion>0&&s.PrivateRevision<3||s.IntegratedPublicVersion>0&&s.PublicRevision<3)
+        {
+            await UpgradeDeliveryRole(true,3);await UpgradeDeliveryRole(false,3);
+        }
         await UpgradeDeliveryRole(true,3);
-        await UpgradeDeliveryRole(false,3);
+        await UpgradeDeliveryRole(false,4);
         s.WorkspaceUpgradeRequested=true;s.DeliveryAwaitingConsent=true;save();
     }
-    int TargetVersion(bool owner,int revision)=>revision==2?
+    int TargetVersion(bool owner,int revision)=>revision==4?(owner?0:s.StorageRepairPublicVersion):revision==2?
         (owner?s.DeliveryOwnerVersion:s.DeliveryPublicVersion):(owner?s.IntegratedOwnerVersion:s.IntegratedPublicVersion);
     void RecordTargetVersion(bool owner,int revision,int value)
     {
         if(revision==2){if(owner)s.DeliveryOwnerVersion=value;else s.DeliveryPublicVersion=value;}
-        else{if(owner)s.IntegratedOwnerVersion=value;else s.IntegratedPublicVersion=value;}
+        else if(revision==3){if(owner)s.IntegratedOwnerVersion=value;else s.IntegratedPublicVersion=value;}
+        else{Require(!owner&&revision==4,"DEPLOYMENT_REVISION_INVALID");s.StorageRepairPublicVersion=value;}
     }
-    string PendingRole(int revision)=>revision==2?s.DeliveryVersionPendingRole:s.IntegratedVersionPendingRole;
-    string VersionMarker(int revision)=>revision==2?s.DeliveryVersionMarker:s.IntegratedVersionMarker;
+    string PendingRole(int revision)=>revision==4?s.StorageRepairVersionPendingRole:revision==2?s.DeliveryVersionPendingRole:s.IntegratedVersionPendingRole;
+    string VersionMarker(int revision)=>revision==4?s.StorageRepairVersionMarker:revision==2?s.DeliveryVersionMarker:s.IntegratedVersionMarker;
     void RecordPending(int revision,string role,string marker)
     {
         if(revision==2){s.DeliveryVersionPendingRole=role;s.DeliveryVersionMarker=marker;}
-        else{s.IntegratedVersionPendingRole=role;s.IntegratedVersionMarker=marker;}
+        else if(revision==3){s.IntegratedVersionPendingRole=role;s.IntegratedVersionMarker=marker;}
+        else{Require(revision==4,"DEPLOYMENT_REVISION_INVALID");s.StorageRepairVersionPendingRole=role;s.StorageRepairVersionMarker=marker;}
     }
     async Task UpgradeDeliveryRole(bool owner,int revision)
     {
@@ -396,7 +408,7 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
         Require(ValidateDeployment(remote,owner,current,id,false)==url,"ENDPOINT_MISMATCH");
         if(oldRevision>=revision){Require(current==oldVersion,"DELIVERY_DEPLOYMENT_CHANGED");return;}
         var target=Files(owner,revision);
-        string markerPrefix=(revision==2?"IMA delivery ":"IMA integrated ")+role+" ";
+        string markerPrefix=(revision==4?"IMA storage repair ":revision==2?"IMA delivery ":"IMA integrated ")+role+" ";
         if(targetVersion==0)
         {
             if(PendingRole(revision).Length>0)
@@ -443,7 +455,8 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
             int current=read.GetProperty("deploymentConfig").GetProperty("versionNumber").GetInt32();
             if(current==old||!owner&&s.CloseVersion>0&&current==s.CloseVersion)continue;
             if(!owner&&s.PublicRevision==0&&s.WorkspaceUpgradeVersion>0&&current==s.WorkspaceUpgradeVersion)continue;
-            int revision=TargetVersion(owner,3)>0&&current==TargetVersion(owner,3)?3:
+            int revision=!owner&&TargetVersion(owner,4)>0&&current==TargetVersion(owner,4)?4:
+                TargetVersion(owner,3)>0&&current==TargetVersion(owner,3)?3:
                 TargetVersion(owner,2)>0&&current==TargetVersion(owner,2)?2:0;
             Require(revision>0,"CLOSE_DEPLOYMENT_CHANGED");
             Require(ValidateDeployment(read,owner,current,id,false)==url,"ENDPOINT_MISMATCH");
@@ -555,16 +568,29 @@ public sealed class Provisioner(string token,BackendState s,Action save,Action<s
             ()=>report("Checking the verified deployment again…"));
         if(existing.HasValue)
         {
+            // A repeat is allowed only after re-proving the exact deployment.
+            // No blind retry of an uncertain DELETE occurs within this call.
             try{await Req(HttpMethod.Delete,path);}
             catch(ProbeFailure e) when(e.Message=="GOOGLE_HTTP_404"){/* verify absence below */}
+            if(owner)s.ClosePrivateDeleteAcknowledged=true;else s.ClosePublicDeleteAcknowledged=true;save();
         }
-        // Successful DELETE can precede visible absence; only poll reads here.
-        await Recovery.Run(async()=>
+        // Give Google time to propagate an acknowledged retirement. Confirm
+        // actual absence; a successful DELETE on its own is not sufficient.
+        for(int attempt=1;;attempt++)
         {
-            Require(!(await ReadDeployment(path)).HasValue,"DEPLOYMENT_STILL_PRESENT");
-            await VerifyTitle();
-        },e=>Recovery.IsTransient(e)||e is ProbeFailure p&&p.Message=="DEPLOYMENT_STILL_PRESENT",
-            ()=>report("Waiting for Google to confirm retirement…"));
+            s.CloseArchiveReadbacks++;save();
+            try
+            {
+                Require(!(await ReadDeployment(path)).HasValue,"DEPLOYMENT_STILL_PRESENT");
+                await VerifyTitle();break;
+            }
+            catch(Exception e) when(attempt<ClosureRules.ArchiveReadAttempts&&
+                (Recovery.IsTransient(e)||e is ProbeFailure p&&p.Message=="DEPLOYMENT_STILL_PRESENT"))
+            {
+                report("Waiting for Google to confirm retirement…");
+                await Task.Delay(ClosureRules.ArchiveReadDelayMs(attempt));
+            }
+        }
         if(owner)s.ClosePrivateArchived=true;else s.ClosePublicArchived=true;save();
     }
     async Task VerifyDeployments()

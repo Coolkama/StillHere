@@ -129,6 +129,8 @@ Check(ClosureRules.ArchiveVersionKind(false,1,1,2,3)=="UNVERIFIED","owner versio
 Check(ClosureRules.ArchiveVersionKind(true,3,1,2,3)=="UNVERIFIED","terminal version on owner deployment refused");
 Check(ClosureRules.ArchiveVersionKind(false,2,1,2,0)=="UNVERIFIED","no terminal version proof refused");
 Check(ClosureRules.ArchiveVersionKind(false,0,1,2,3)=="UNVERIFIED","head/nonversioned deployment refused");
+Check(ClosureRules.ArchiveReadAttempts==12&&ClosureRules.ArchiveReadDelayMs(1)>0&&ClosureRules.ArchiveReadDelayMs(11)<=10000,"deployment retirement gets a bounded propagation window");
+Check(Enumerable.Range(1,ClosureRules.ArchiveReadAttempts-1).Sum(ClosureRules.ArchiveReadDelayMs)>=60000,"retirement allows at least one minute of read-only propagation");
 Check(ClosureRules.CanRecheckArchiveRead("DEPLOYMENT_CONFIG_MISMATCH"),"bounded re-read after config mismatch");
 Check(!ClosureRules.CanRecheckArchiveRead("SOURCE_MISMATCH")&&!ClosureRules.CanRecheckArchiveRead("PROJECT_IDENTITY_MISMATCH"),"never weaken source or project identity checks");
 Check(SetupPresentationRules.AssetName(0)=="SetupLegacy.txt","existing installation exact legacy setup template");

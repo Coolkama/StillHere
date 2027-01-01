@@ -2,6 +2,10 @@ namespace InMyAbsence.Core;
 
 public static class ClosureRules
 {
+    // Retirement may propagate more slowly than an ordinary network retry.
+    // 12 read attempts, with bounded delay and no repeated DELETE in the poll.
+    public const int ArchiveReadAttempts=12;
+    public static int ArchiveReadDelayMs(int completedAttempts)=>Math.Min(10000,1500+completedAttempts*1500);
     // After a signed terminal receipt, only the two recorded generations of the
     // exact public deployment (or the unchanged owner version) are eligible.
     // The caller must still verify the project, deployment ID, immutable files,

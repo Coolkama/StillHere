@@ -14,7 +14,7 @@ public sealed partial class MainActivity
     TextView? deliveryStatusText;
     JsonElement? deliveryReceipt;
     bool deliveryResumeAttempted,integratedUpgradeAttempted;
-    bool IntegratedDeploymentsReady=>state.PublicRevision==3&&state.PrivateRevision==3;
+    bool IntegratedDeploymentsReady=>state.PublicRevision==4&&state.PrivateRevision==3;
     void BuildDeliverySettings(LinearLayout parent)
     {
         var card=Card(parent);
@@ -96,6 +96,7 @@ public sealed partial class MainActivity
             string key=Convert.ToBase64String(keyBytes);
             var q=Device.Request(key,"workspaceStatus","{}");
             var j=Device.Verify(await Device.Post(state,q),q.nonce,key);
+            WorkspaceSync.RequireReadyReceipt(j);
             if(j.GetProperty("status").GetString()!="WORKSPACE_STATUS"||j.GetProperty("workspaceProtocol").GetInt32()!=1)throw new ProbeFailure("WORKSPACE_STATUS_INVALID");
             return (j.GetProperty("workspaceRevision").GetInt32(),j.GetProperty("workspaceTag").GetString()??"");
         }finally{CryptographicOperations.ZeroMemory(keyBytes);}

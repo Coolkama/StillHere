@@ -36,7 +36,7 @@ public static class WorkspaceSync
     static BackendState Backend(Context c)
     {
         var b=JsonSerializer.Deserialize<BackendState>(c.GetSharedPreferences("ima_backend",FileCreationMode.Private)!.GetString("state","{}")!)??throw new ProbeFailure("LOCAL_BACKEND_INVALID");
-        if(b.CloseRequested||b.PublicRevision is not (1 or 2 or 3)||b.BlockingDeliverySync||b.Status!="SETUP_COMPLETE"||b.Pending.Length>0||!b.DeploymentsVerified||
+        if(b.CloseRequested||b.PublicRevision is not (1 or 2 or 3 or 4)||b.BlockingDeliverySync||b.Status!="SETUP_COMPLETE"||b.Pending.Length>0||!b.DeploymentsVerified||
            !Device.Read(c).Connected||!KeyVault.IsDeviceKey(c)||!Transport.IsEndpoint(b.PublicUrl,b.PublicId))throw new ProbeFailure("WORKSPACE_ACCOUNT_ACCESS");
         return b;
     }
@@ -70,8 +70,18 @@ public static class WorkspaceSync
         var q=Device.Request(key,op,payload);
         return Device.Verify(await Device.Post(b,q),q.nonce,key);
     }
+    internal static void RequireReadyReceipt(JsonElement j)
+    {
+        if(j.GetProperty("workspaceProtocol").GetInt32()!=1)throw new ProbeFailure("WORKSPACE_PROTOCOL");
+        if(j.GetProperty("status").GetString()=="WORKSPACE_NOT_READY")
+        {
+            string reason=j.GetProperty("reason").GetString()??"";
+            throw new ProbeFailure(reason is "WORKSPACE_IDENTITY" or "WORKSPACE_MISSING" or "WORKSPACE_UNVERIFIED" or "WORKSPACE_FILE_TYPE"?reason:"WORKSPACE_SERVICE_ERROR");
+        }
+    }
     static (int Revision,string Tag,string Digest,int Bytes) Receipt(JsonElement j)
     {
+        RequireReadyReceipt(j);
         if(j.GetProperty("workspaceProtocol").GetInt32()!=1)throw new ProbeFailure("WORKSPACE_PROTOCOL");
         var revision=j.GetProperty("workspaceRevision").GetInt32();var tag=j.GetProperty("workspaceTag").GetString()??"";
         var digest=j.GetProperty("workspaceDigest").GetString()??"";var bytes=j.GetProperty("workspaceBytes").GetInt32();

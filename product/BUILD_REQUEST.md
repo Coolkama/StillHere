@@ -24,3 +24,6 @@ Build correction: explicitly construct ReleaseSchedule to avoid target-typed rec
 
 
 31 December 2026 — 0.5.0-preview: consolidate all Google runtime permissions into initial onboarding, direct revision-3 provisioning, in-place upgrade/recovery from previous previews, independent workspace synchronisation and signed redacted delivery error codes. Preserve all original assets and permanent signing; real delivery and monitoring remain off.
+
+
+1 January 2027 — 0.5.1-preview: clean integrated onboarding creates encrypted .bin files from the first write (public revision 4, owner revision 3). Narrow known legacy MIME recovery, signed redacted workspace diagnostics, and bounded extended deployment retirement read-backs. Keep permanent signing and immutable prior sources; no live monitoring/delivery.

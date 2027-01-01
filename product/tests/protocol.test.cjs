@@ -267,3 +267,58 @@ eq(uploaded.status,'WORKSPACE_SAVED');eq(uploaded.workspaceRevision,1);
 const initialRead=unwrap(ic('deliveryStatus'));eq(initialRead.readVerified,true);eq(initialRead.reviewedCount,0);eq(initialRead.workspaceTag,blank.tag);
 eq(initialRead.realActivationAvailable,false);eq(triggerCount,0);
 console.log('PASS: '+checks+' total protocol assertions including first-install full consent, independent encrypted storage, signed redacted failure codes and owner-only send.');
+
+
+// Preview 15: Drive classified the exact legacy encrypted .ima name as audio.
+// Preserve the old immutable sources; only the new revision accepts this known
+// historical classification, still requiring exact ownership, checksum and CAS.
+const repair=ctx();
+repair.Drive.Files.get=id=>id===fid?cloudFile:oldGet(id);
+repair.Drive.Files.list=()=>({files:cloudFile?[{id:fid}]:[]});
+repair.Drive.Files.generateIds=()=>({ids:[fid]});
+repair.Utilities.newBlob=cloud.Utilities.newBlob;
+repair.Utilities.formatDate=cloud.Utilities.formatDate;
+repair.ScriptApp.getOAuthToken=()=>'mock-google-token';
+repair.UrlFetchApp=integrated.UrlFetchApp;
+repair.MailApp.sendEmail=()=>{throw Error('unexpected mail');};
+repair.Drive.Permissions.list=cloud.Drive.Permissions.list;
+let repairedWrites=0;
+repair.Drive.Files.create=(meta,blob)=>{eq(meta.id,fid);eq(meta.name,'In My Absence encrypted workspace.bin');eq(blob.name,meta.name);eq(meta.mimeType,'application/octet-stream');cloudFile=remoteFile(meta,blob);media=blob.bytes;repairedWrites++;return {id:fid};};
+repair.Drive.Files.update=(meta,id,blob)=>{eq(id,fid);eq(meta.name,'In My Absence encrypted workspace.bin');eq(blob.name,meta.name);eq(meta.mimeType,'application/octet-stream');cloudFile=remoteFile(meta,blob);media=blob.bytes;repairedWrites++;return {id:fid};};
+vm.runInContext(prefix+common+'\n'+fs.readFileSync(dir+'PublicRepair.txt','utf8')+'\n'+fs.readFileSync(dir+'WorkspaceRepair.txt','utf8')+'\n'+fs.readFileSync(dir+'Schedule.txt','utf8')+'\n'+fs.readFileSync(dir+'Sjcl.txt','utf8')+'\n'+fs.readFileSync(dir+'DeliveryIntegrated.txt','utf8'),repair);
+const rc=(op,payload='{}')=>repair.doPost({postData:{contents:JSON.stringify(req(op,payload))}});
+data.set('IMA1_NONCES','{}');
+const originalFile=cloudFile;
+cloudFile={...originalFile,mimeType:'audio/mp4a-latm'};
+reject(ic('workspaceStatus'));
+let repaired=unwrap(rc('workspaceStatus'));eq(repaired.workspaceRevision,1);eq(repaired.workspaceTag,blank.tag);eq(repaired.workspaceDigest,crypto.createHash('sha256').update(blank.bytes).digest('hex'));
+eq(unwrap(rc('workspacePut',payload(0,blank.tag,blank.bytes))).status,'WORKSPACE_SAVED');eq(repairedWrites,0);
+eq(unwrap(rc('deliveryStatus')).readVerified,true);
+const legacy=cloudFile;
+cloudFile={...legacy,mimeType:'text/plain'};eq(unwrap(rc('workspaceStatus')).reason,'WORKSPACE_FILE_TYPE');
+cloudFile={...legacy,name:'In My Absence encrypted workspace.bin'};eq(unwrap(rc('workspaceStatus')).reason,'WORKSPACE_FILE_TYPE');
+cloudFile={...legacy,sha256Checksum:'0'.repeat(64)};eq(unwrap(rc('workspaceStatus')).reason,'WORKSPACE_UNVERIFIED');
+cloudFile={...legacy,ownedByMe:false};eq(unwrap(rc('workspaceStatus')).reason,'WORKSPACE_UNVERIFIED');
+cloudFile={...legacy,parents:['wrong-folder']};eq(unwrap(rc('workspaceStatus')).reason,'WORKSPACE_UNVERIFIED');
+cloudFile=legacy;shareCloud=true;eq(unwrap(rc('workspaceStatus')).reason,'WORKSPACE_UNVERIFIED');shareCloud=false;
+const badReq=req('workspaceStatus');badReq.signature='A'.repeat(43)+'=';
+reject(repair.doPost({postData:{contents:JSON.stringify(badReq)}}));
+const revised=encryptWorkspace(testEnvelope);
+eq(unwrap(rc('workspacePut',payload(1,revised.tag,revised.bytes))).workspaceRevision,2);eq(repairedWrites,1);
+eq(cloudFile.name,'In My Absence encrypted workspace.bin');eq(cloudFile.id,fid);
+eq(unwrap(rc('deliveryStatus')).workspaceTag,revised.tag);
+eq(unwrap(rc('deliveryStatus')).readVerified,true);
+eq(triggerCount,0);
+reject(rc('activateDelivery'));
+// Clean installation: full permission before enrolment, generic binary file from
+// the first encrypted write, no migration or additional approval step.
+data.clear();files.clear();n=0;cloudFile=null;grant=false;
+eq(firstOwner.finishIntegratedSetup().status,'ACCOUNT_ACCESS_REQUIRED');eq(n,0);
+grant=true;eq(firstOwner.finishIntegratedSetup().status,'RETURN_TO_APP');eq(n,2);
+eq(unwrap(repair.doPost({postData:{contents:JSON.stringify({operation:'enrol',nonce:nonce(),secret})}})).status,'PAIRED');
+eq(unwrap(rc('workspaceStatus')).workspaceRevision,0);
+eq(unwrap(rc('workspacePut',payload(0,blank.tag,blank.bytes))).workspaceRevision,1);
+eq(cloudFile.name,'In My Absence encrypted workspace.bin');eq(cloudFile.mimeType,'application/octet-stream');
+eq(unwrap(rc('deliveryStatus')).readVerified,true);eq(unwrap(rc('deliveryStatus')).realActivationAvailable,false);
+eq(triggerCount,0);
+console.log('PASS: '+checks+' total protocol assertions including exact legacy MIME recovery, tamper rejection, generic binary write, and clean-install integrated setup.');
