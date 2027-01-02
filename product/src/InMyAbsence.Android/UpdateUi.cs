@@ -8,7 +8,7 @@ namespace InMyAbsence.AndroidApp;
 
 public sealed partial class MainActivity
 {
-    const string AppVersion="0.6.3-preview";
+    const string AppVersion="0.6.4-preview";
     const string PresentedVersion="last_presented_app_version";
     LinearLayout workspaceShell=null!;
     ScrollView updateSplash=null!;
