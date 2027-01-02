@@ -32,6 +32,7 @@ public sealed class ObservationState
     public int WakeCount { get; set; }
     public int ForegroundCount { get; set; }
     public int GapCount { get; set; }
+    public AlternativeActivityDiagnostics Alternative { get; set; } = new();
     public string Status { get; set; } = "NOT_STARTED";
 }
 
@@ -73,7 +74,7 @@ public static class ActivityEngine
             {
                 s.Running = true; s.SessionStart = now; s.Floor = now; s.LastCandidate = 0;
                 s.LastScanEnd = now; s.LastWall = now; s.LastElapsed = global::Android.OS.SystemClock.ElapsedRealtime();
-                s.Gap = false; s.Status = "OBSERVING_LOCAL_ONLY";
+                s.Gap = false; s.Alternative.BreakCoverage(); s.Status = "OBSERVING_LOCAL_ONLY";
                 Save(c, s);
             }
             try { ActivityScheduler.Schedule(c); }
@@ -112,6 +113,7 @@ public static class ActivityEngine
     {
         if (!s.Gap) s.GapCount++;
         s.Gap = true;
+        s.Alternative.BreakCoverage();
         s.Floor = now;
         s.LastScanEnd = now;
         s.Status = status;
@@ -160,12 +162,22 @@ public static class ActivityEngine
                 var shown = s.LastKeyguardShown;
                 int candidates = 0, wakes = 0, foregrounds = 0;
                 var rows = new List<(int Kind, long Timestamp)>();
+                var diagnosticRows = new List<(int Kind, long Timestamp)>();
+                bool diagnosticOverflow = false;
                 using var e = new UsageEvents.Event();
                 while (events.HasNextEvent && events.GetNextEvent(e))
                 {
                     var kind = (int)e.EventType;
                     if (kind is 1 or 15 or 17 or 18)
                         rows.Add((kind, e.TimeStamp));
+                    // Keep the research bound separate: a busy diagnostic stream
+                    // must not create a gap in the existing unlock observer.
+                    if (!diagnosticOverflow && AlternativeActivityDiagnostics.IsTracked(kind))
+                    {
+                        if (diagnosticRows.Count == 50_000)
+                        { diagnosticOverflow = true; diagnosticRows.Clear(); }
+                        else diagnosticRows.Add((kind, e.TimeStamp));
+                    }
                     if (rows.Count > 50_000)
                     {
                         Gap(s, now, "HISTORY_BOUND_EXCEEDED"); Save(c,s); return;
@@ -189,6 +201,19 @@ public static class ActivityEngine
                     else if (kind == ActivityRules.KeyguardShown && ts > shown) shown = ts;
                 }
                 if (!HasAccess(c)) { Gap(s,now,"USAGE_ACCESS_REVOKED"); Save(c,s); return; }
+                if (diagnosticOverflow)
+                {
+                    s.Alternative.SkippedScans++;
+                    s.Alternative.BreakCoverage();
+                }
+                else
+                {
+                    // At a tied timestamp process screen-off before foreground;
+                    // screen-on alone cannot establish interaction.
+                    foreach (var (kind, ts) in diagnosticRows.OrderBy(x => x.Timestamp)
+                        .ThenBy(x => x.Kind == ActivityRules.ScreenNonInteractive ? 0 : 1))
+                        s.Alternative.Observe(kind, ts, begin, now, s.Floor);
+                }
                 s.LastCandidate = candidate; s.CandidateCount += candidates;
                 s.LastScreenWake = wake; s.WakeCount += wakes;
                 s.LastForeground = foreground; s.ForegroundCount += foregrounds;
