@@ -62,14 +62,19 @@ public sealed partial class MainActivity:Activity
         catch{state=new BackendState{Pending="LOCAL_STATE_UNREADABLE",Status="STOPPED"};}
         // Navigation only: the persisted backend, connection, keystore and activity stores are unchanged.
         setupStep=state.Status=="READY"&&state.Title.Length==0&&state.Pending.Length==0?OnboardingRules.ResumeStep(state.OnboardingActivityChoice):2;
-        var shell=new LinearLayout(this){Orientation=Orientation.Vertical};
+        var root=new FrameLayout(this);
+        var shell=workspaceShell=new LinearLayout(this){Orientation=Orientation.Vertical};
+        root.SetBackgroundColor(PageBackground);
+        root.AddView(shell,new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,ViewGroup.LayoutParams.MatchParent));
+        BuildUpdateSplash(root);
+        if(NeedsUpdatePresentation)BeginUpdatePresentation();
         shell.SetBackgroundColor(PageBackground);
         // Android 15+ draws edge-to-edge. Keep the workspace above actual system/IME insets.
         if(Build.VERSION.SdkInt>=BuildVersionCodes.R)
         {
             Window!.SetDecorFitsSystemWindows(false);
             workspaceInsets=new WorkspaceInsets();
-            shell.SetOnApplyWindowInsetsListener(workspaceInsets);
+            root.SetOnApplyWindowInsetsListener(workspaceInsets);
         }
         Window!.SetSoftInputMode(SoftInput.AdjustResize);
         contentScroll=new ScrollView(this){FillViewport=true};
@@ -77,12 +82,12 @@ public sealed partial class MainActivity:Activity
         layout.SetPadding(Dp(16),Dp(12),Dp(16),Dp(20));
         contentScroll.AddView(layout);
         shell.AddView(contentScroll,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent,0,1f));
-        SetContentView(shell);
+        SetContentView(root);
         if(Build.VERSION.SdkInt>=BuildVersionCodes.R)
         {
             int appearance=(int)(WindowInsetsControllerAppearance.LightStatusBars|WindowInsetsControllerAppearance.LightNavigationBars);
             Window.InsetsController?.SetSystemBarsAppearance(appearance,appearance);
-            shell.RequestApplyInsets();
+            root.RequestApplyInsets();
         }
         // Compact, fixed brand bar and preview indicator from the approved v7 design.
         var header=new LinearLayout(this){Orientation=Orientation.Vertical};
@@ -207,7 +212,7 @@ public sealed partial class MainActivity:Activity
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
         Add(diagnostic,"verify","Check account access",()=>Finish(false));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
-        MutedLabel(diagnostic,"Version 0.6.1-preview",12);
+        MutedLabel(diagnostic,"Version "+AppVersion,12);
 
         var closeCard=Card(settingsPage);
         Label(closeCard,"Close your service",18,true);
@@ -253,6 +258,12 @@ public sealed partial class MainActivity:Activity
         if(status is not null&&!busy)
         {
             Refresh();
+            // Existing-account upgrades take precedence over the ordinary foreground scan.
+            if(updateSplashActive){
+                if(ServiceUpdateNeeded){UpdateIntegratedService(false);return;}
+                if(state.DeliveryAwaitingConsent&&IntegratedDeploymentsReady){CheckDeliveryAccess(true);return;}
+                FinishInstalledUpdate();return;
+            }
             if(state.CloseRequested)
             {
                 if(!autoCloseResumed&&!state.CloseCompleted&&!PermissionCheckRequired&&!state.CloseVersionPending)CloseService();
@@ -350,6 +361,7 @@ public sealed partial class MainActivity:Activity
     }
     void RenderSetupProgress()
     {
+        RenderUpdateProgress();
         if(setupProgressCard is null||setupProgressText is null)return;
         bool shown=setupProgressCard.Visibility==ViewStates.Visible&&setupPage.Visibility==ViewStates.Visible;
         progress.Visibility=!shown&&!string.IsNullOrWhiteSpace(progress.Text)?ViewStates.Visible:ViewStates.Gone;
@@ -489,6 +501,7 @@ public sealed partial class MainActivity:Activity
     }
     void Refresh()
     {
+        if(updateSplashActive){RenderUpdateProgress();return;}
         if(state.CloseRequested){accountAccessProblem.Visibility=ViewStates.Gone;ShowPages();RefreshClose();return;}
         ConnectionResult d;
         try{d=Device.Read(this);}catch{d=new ConnectionResult{Status="LOCAL_RESULT_INVALID"};}
@@ -632,6 +645,7 @@ public sealed partial class MainActivity:Activity
                 else{state.AwaitingSetup=false;Save();progress.Text="";}
                 RenderSetupProgress();
                 await StartChosenObservation();
+                if(!state.AwaitingSetup&&state.DeliveryAccessConfirmed)RecordPresentedVersion();
             }
             else{progress.Text=state.AwaitingSetup?"Account access needs attention. If Google is asking for permission, continue there.":"Account access needs attention. Check your Google permissions.";}
         }
@@ -640,7 +654,7 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-19",uiPage=currentPage,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-20",uiPage=currentPage,updateSplashShown,updateSplashCompleted,updateVersionConfirmed=!VersionChanged,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
             state.SetupUiRevision,state.OnboardingActivityChoice,state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,

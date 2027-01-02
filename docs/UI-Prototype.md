@@ -111,3 +111,8 @@ The 36 assertions cover group/individual message modelling, duplicate prevention
 - Real message CRUD, private storage, attachment safety, group delivery, recurring daily checks, successful warning before grace, cancellation, pause/resume behaviour, UTC/calendar boundary handling, quota/failure handling, and durable release state remain to be implemented and validated.
 - Native contact picker, native device activity signals, Android credential storage, safe recovery/rotation, onboarding persistence and an accessible production UI remain open.
 - Keep the system at £0 developer-funded infrastructure, with no central StillHere server. No real sensitive information or real recipient details belong in the public repository.
+
+
+## Updating an existing installation — owner direction, 1 January 2027
+
+When the installed app needs to finish an update, do not leave the existing workspace visible but disabled. Present a dedicated full-screen branded update splash (existing Connection logo, In My Absence wordmark, “Finishing update”, animated indeterminate progress bar and brief current check). Keep it visible through the existing account migration/access checks and any needed synchronisation, with no fabricated percentages or forced onboarding. Reveal the normal workspace when checks finish; on a failed or interrupted update, retain the existing recovery/permission controls and saved data. Normal launches of the same version and first-time onboarding/closure remain distinct.

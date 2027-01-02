@@ -36,3 +36,6 @@ Build correction: explicitly construct ReleaseSchedule to avoid target-typed rec
 
 
 1 January 2027 — 0.6.1-preview (Preview 19): owner-directed removal of message formatting controls and HTML delivery; retain plain-text composition, trailing contact pickers, simple review and 10 MiB attachment limits. Public revision 6 with immutable prior source and backwards-compatible handling of links from revision 5. Existing accounts and pinned signer unchanged; no real monitoring or delivery.
+
+
+1 January 2027 — 0.6.2-preview (Preview 20): dedicated full-screen branded “Finishing update” presentation and indeterminate progress bar during existing-account update/access completion and first launch after package update. Keep ordinary onboarding/closure and same-version launch distinct, preserve recovery, move large workspace checks off the UI thread, retain existing signing, backend revisions, data, and disabled real monitoring/delivery.

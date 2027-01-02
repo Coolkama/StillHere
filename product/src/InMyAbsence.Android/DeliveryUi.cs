@@ -66,9 +66,10 @@ public sealed partial class MainActivity
     async void UpdateIntegratedService(bool interactive)
     {
         if(busy||state.CloseRequested||state.Status!="SETUP_COMPLETE"||state.AwaitingSetup)return;
-        bool open=false;
-        integratedUpgradeAttempted=true;busy=true;Refresh();
+        bool open=false,completed=false;
+        integratedUpgradeAttempted=true;busy=true;BeginUpdatePresentation();Refresh();
         try{
+            if(updateSplashActive)await Task.Delay(50); // allow the progress screen to draw
             if(!IntegratedDeploymentsReady){
                 state.DeliveryUpgradeRequested=true;state.DeliveryAwaitingConsent=true;
                 state.DeliveryAccessConfirmed=false;state.DeliveryStorageAccessConfirmed=false;state.DeliveryError="";Save();
@@ -77,13 +78,13 @@ public sealed partial class MainActivity
                 string token=await Authorize();
                 await new Provisioner(token,state,Save,s=>progress.Text=s,RefreshGoogleToken).UpgradeDelivery();
             }
-            try{await CheckIntegratedAccessCore();}
+            try{await CheckIntegratedAccessCore();completed=true;}
             catch(Exception e){
                 RecordDeliveryFailure(e);
                 open=interactive&&AccountPermissionFailure(state.DeliveryError);
             }
         }catch(Exception e){RecordDeliveryFailure(e);}
-        finally{busy=false;Refresh();}
+        finally{busy=false;EndUpdatePresentation(completed);Refresh();}
         if(open&&Transport.IsEndpoint(state.PrivateUrl,state.PrivateId)){
             deliveryResumeAttempted=false;
             progress.Text="If Google needs additional approval, please review its permissions.";
@@ -153,20 +154,22 @@ public sealed partial class MainActivity
         var initial=WorkspaceSync.Read(this);
         bool reconcile=remote.Revision!=initial.AckRevision||remote.Tag!=initial.AckTag;
         for(int attempt=1;attempt<=RecoveryRules.MaxImmediateAttempts;attempt++){
-            if(!reconcile&&IsWorkspaceCurrent())break;
+            if(!reconcile&&await Task.Run(IsWorkspaceCurrent))break;
             progress.Text="Synchronising your saved messages…";
-            await WorkspaceSync.Flush(this,attempt==1);reconcile=false;
-            if(IsWorkspaceCurrent())break;
+            await Task.Run(()=>WorkspaceSync.Flush(this,attempt==1));reconcile=false;
+            if(await Task.Run(IsWorkspaceCurrent))break;
             var ws=WorkspaceSync.Read(this);
             if(ws.Status=="CONFLICT")throw new ProbeFailure("WORKSPACE_CONFLICT");
             if(attempt<RecoveryRules.MaxImmediateAttempts)await Task.Delay(RecoveryRules.DelayMs(attempt));
         }
-        if(!IsWorkspaceCurrent()){WorkspaceSync.Schedule(this);throw new ProbeFailure("WORKSPACE_SYNC_REQUIRED");}
-        progress.Text="Finishing account setup…";
+        if(!await Task.Run(IsWorkspaceCurrent)){WorkspaceSync.Schedule(this);throw new ProbeFailure("WORKSPACE_SYNC_REQUIRED");}
+        progress.Text=updateSplashActive?"Checking the updated service…":"Finishing account setup…";
         deliveryReceipt=await Recovery.Run(()=>DeliveryRequest(false),e=>Recovery.IsTransient(e)||e is ProbeFailure p&&p.Message=="DELIVERY_STATUS_INVALID");
         state.DeliveryAccessConfirmed=true;state.DeliveryAwaitingConsent=false;state.DeliveryError="";
-        if(state.IntegratedOnboarding){state.AwaitingSetup=false;state.IntegratedOnboarding=false;}
-        Save();WorkspaceSync.Schedule(this);await ActivitySync.CaptureAndSchedule(this);progress.Text="";
+        bool firstSetup=state.IntegratedOnboarding;
+        if(firstSetup){state.AwaitingSetup=false;state.IntegratedOnboarding=false;}
+        Save();WorkspaceSync.Schedule(this);await Task.Run(()=>ActivitySync.CaptureAndSchedule(this));progress.Text="";
+        if(firstSetup)RecordPresentedVersion();
     }
     void RecordDeliveryFailure(Exception e)
     {
@@ -179,10 +182,12 @@ public sealed partial class MainActivity
     async void CheckDeliveryAccess(bool resume)
     {
         if(busy||state.CloseRequested||!IntegratedDeploymentsReady)return;
-        busy=true;deliveryResumeAttempted=true;Refresh();
-        try{await CheckIntegratedAccessCore();}
+        busy=true;deliveryResumeAttempted=true;bool completed=false;
+        if(state.DeliveryAwaitingConsent)BeginUpdatePresentation();
+        Refresh();
+        try{if(updateSplashActive)await Task.Delay(50);await CheckIntegratedAccessCore();completed=true;}
         catch(Exception e){RecordDeliveryFailure(e);}
-        finally{busy=false;Refresh();}
+        finally{busy=false;EndUpdatePresentation(completed);Refresh();}
     }
     async void RunDeliveryTest()
     {

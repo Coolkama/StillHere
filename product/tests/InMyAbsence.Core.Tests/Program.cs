@@ -205,6 +205,17 @@ Check(ClosureRules.CanRecheckPrepareRead("CLOSE_DEPLOYMENT_CHANGED"),"read-only 
 Check(ClosureRules.CanRecheckPrepareRead("CLOSE_PREPARE_MANIFEST_MISMATCH"),"read-only manifest check can re-read");
 Check(!ClosureRules.CanRecheckPrepareRead("SOURCE_MISMATCH"),"source mismatch is not auto-retried");
 Check(!ClosureRules.CanRecheckPrepareRead("CLOSE_VERSION_WRITE_UNRESOLVED"),"ambiguous version write never retried");
+// The update splash is reserved for an already provisioned account.
+Check(UpdatePresentationRules.ExistingAccount("SETUP_COMPLETE",false,false,true,false),"existing account eligible for update splash");
+Check(!UpdatePresentationRules.ExistingAccount("READY",false,false,false,false),"fresh onboarding never uses update splash");
+Check(!UpdatePresentationRules.ExistingAccount("SETUP_COMPLETE",true,false,true,false),"first setup waiting for consent stays onboarding");
+Check(!UpdatePresentationRules.ExistingAccount("SETUP_COMPLETE",false,true,true,false),"closure never uses update splash");
+Check(!UpdatePresentationRules.ExistingAccount("SETUP_COMPLETE",false,false,true,true),"ambiguous pending provisioning not treated as update");
+Check(UpdatePresentationRules.ShouldShow(true,true,false,false),"package-only update has a splash");
+Check(UpdatePresentationRules.ShouldShow(true,false,true,false),"interrupted account upgrade resumes with splash");
+Check(UpdatePresentationRules.ShouldShow(true,false,false,true),"pending existing account access verification has a splash");
+Check(!UpdatePresentationRules.ShouldShow(true,false,false,false),"ordinary same-version launch has no update splash");
+Check(!UpdatePresentationRules.ShouldShow(false,true,true,true),"fresh onboarding and closure never masked by update splash");
 Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and recovery assertions. No phone evidence yet.");
 
 
