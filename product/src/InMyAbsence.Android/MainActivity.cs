@@ -629,7 +629,7 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-21",uiPage=currentPage,updateSplashShown,updateSplashCompleted,updateVersionConfirmed=!VersionChanged,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-22",uiPage=currentPage,updateSplashShown,updateSplashCompleted,updateVersionConfirmed=!VersionChanged,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
             state.SetupUiRevision,state.OnboardingActivityChoice,state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
