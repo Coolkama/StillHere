@@ -127,7 +127,9 @@ public sealed partial class MainActivity:Activity
         WizardStep(checkInIntroCard,2);
         Label(checkInIntroCard,"Let your phone check in for you.",25,true);
         Label(checkInIntroCard,"When you unlock your phone, In My Absence can register qualifying activity automatically, without you needing to open the app.",16);
-        Label(checkInIntroCard,"In Android’s Usage Access settings, select In My Absence and allow access. We only use qualifying unlock times, not your messages or what you do in other apps.",15);
+        Label(checkInIntroCard,"We recommend using a screen lock. Even a simple swipe to unlock allows automatic check-ins. Without a lock screen, automatic check-ins may not register.",15);
+        Add(checkInIntroCard,"setupScreenLock","Open screen lock settings",OpenScreenLockSettings);
+        Label(checkInIntroCard,"In Android’s Usage Access settings, select In My Absence and allow access. We record activity times and types, not app names, messages or content.",15);
         Label(checkInIntroCard,"Automatic check-ins are optional and cannot tell us who is using your phone. You can change your choice at any time.",14);
         usageChoiceStatus=MutedLabel(checkInIntroCard,"",14);
         Add(checkInIntroCard,"checkInNext","Enable automatic check-ins",ChooseAutomaticCheckIns);
@@ -312,6 +314,19 @@ public sealed partial class MainActivity:Activity
         if(busy||state.CloseRequested||state.Title.Length>0||state.Pending.Length>0||state.Status!="READY")return;
         state.OnboardingActivityChoice=choice;Save();SetupStep(2);
     }
+    void OpenScreenLockSettings()
+    {
+        if(busy||state.CloseRequested)return;
+        // Public Android settings action; the exact destination varies by device.
+        // Do not set credentials or infer whether Swipe or None is configured.
+        try{StartActivity(new Intent(global::Android.Provider.Settings.ActionSecuritySettings));}
+        catch(Exception ex) when(ex is ActivityNotFoundException or Java.Lang.SecurityException)
+        {
+            Toast.MakeText(this,"Find Screen lock in your phone’s Settings.",ToastLength.Long)!.Show();
+            try{StartActivity(new Intent(global::Android.Provider.Settings.ActionSettings));}
+            catch(Exception fallback) when(fallback is ActivityNotFoundException or Java.Lang.SecurityException){}
+        }
+    }
     void ChooseAutomaticCheckIns()
     {
         if(busy||state.CloseRequested)return;
@@ -328,7 +343,7 @@ public sealed partial class MainActivity:Activity
         if(!ActivityEngine.HasAccess(this))
         {
             state.OnboardingActivityChoice=OnboardingRules.Manual;Save();
-            progress.Text="Phone activity access is off. You can enable automatic check-ins under Check-ins.";return;
+            progress.Text="Phone activity access is off. You can enable automatic check-ins in Settings.";return;
         }
         try
         {
@@ -340,7 +355,7 @@ public sealed partial class MainActivity:Activity
             // A failed optional observer must not invalidate verified Google setup.
             // Do not automatically restart after the user later stops it.
             state.OnboardingActivityChoice=OnboardingRules.Manual;Save();
-            progress.Text="Automatic check-ins could not start. You can enable them under Check-ins.";return;
+            progress.Text="Automatic check-ins could not start. You can enable them in Settings.";return;
         }
         try{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);}
         catch{progress.Text="Automatic check-ins are enabled. Check the activity status if needed.";}
