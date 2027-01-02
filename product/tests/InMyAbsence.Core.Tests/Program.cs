@@ -9,7 +9,7 @@ void Check(bool condition, string name)
 const long now = 1_800_000_000_000;
 long floor = now - 60_000;
 Check(ActivityRules.IsAutomaticCandidate(18, now - 500, floor, 0, now), "recent keyguard dismissal candidate");
-foreach (int kind in new[] { 1, 15, 16, 17, 19, 26, 27, 999 })
+foreach (int kind in new[] { 1, 7, 8, 15, 16, 17, 19, 26, 27, 999 })
     Check(!ActivityRules.IsAutomaticCandidate(kind, now - 500, floor, 0, now), $"non-qualifying event {kind}");
 Check(!ActivityRules.IsAutomaticCandidate(18, now, now + 1, 0, now), "before enrolment");
 Check(!ActivityRules.IsAutomaticCandidate(18, now + 1, floor, 0, now), "future");
@@ -34,6 +34,25 @@ Check(!PreviewRules.CanSendUnlock(true,false,false,floor,now-500,now),"revocatio
 Check(!PreviewRules.CanSendUnlock(true,true,true,floor,now-500,now),"gap before pending send");
 Check(!PreviewRules.Fresh(now+1,now),"future timestamp");
 Check(!PreviewRules.Fresh(now-ActivityRules.MaxAgeMs-1,now),"expired timestamp");
+
+// Alternative event research is local and cannot qualify an automatic check-in.
+var diagnostic = new AlternativeActivityDiagnostics();
+void Observe(int kind,long t) => diagnostic.Observe(kind,t,floor,now,floor);
+Observe(1,floor+10);
+Check(diagnostic.InteractiveForegroundCount==0,"foreground without known screen state");
+Observe(7,floor+20); Observe(7,floor+20); Observe(8,floor+21);
+Check(diagnostic.UserInteractionCount==1&&diagnostic.ShortcutInvocationCount==1,"alternative events deduplicate per kind");
+Observe(15,floor+30); Observe(1,floor+30); Observe(1,floor+31); Observe(1,floor+31);
+Check(diagnostic.InteractiveForegroundCount==1,"known interactive foreground, not same-time wake or duplicate");
+Observe(16,floor+40); Observe(1,floor+41); Observe(15,floor+40); Observe(1,floor+42);
+Check(diagnostic.ScreenNonInteractiveCount==1&&diagnostic.InteractiveForegroundCount==1,"screen off and tied wake cannot corroborate");
+Observe(15,floor+50); Observe(1,floor+51);
+Check(diagnostic.InteractiveForegroundCount==2,"subsequent interactive foreground");
+diagnostic.BreakCoverage(); Observe(1,floor+52);
+Check(!diagnostic.ScreenInteractive&&diagnostic.InteractiveForegroundCount==2,"unknown screen state after coverage break");
+Observe(7,floor-1); Observe(8,now);
+Check(diagnostic.UserInteractionCount==1&&diagnostic.ShortcutInvocationCount==1,"diagnostics ignore outside covered interval");
+Check(!AlternativeActivityDiagnostics.IsTracked(18)&&!AlternativeActivityDiagnostics.IsTracked(27),"diagnostic set excludes unlock and boot");
 
 // Local draft modelling is independent of the activity and release simulation models.
 bool Refuses(Action action)
