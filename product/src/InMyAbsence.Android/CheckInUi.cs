@@ -81,6 +81,8 @@ public sealed partial class MainActivity
         Label(automatic,"Automatic check-ins",18,true);
         automaticStatus=MutedLabel(automatic,"",14);
         Label(automatic,"Qualifying phone unlocks can register a check-in. They do not establish who used the phone.",14);
+        Label(automatic,"We recommend a screen lock, even if you only swipe to unlock. Without a lock screen, automatic unlock check-ins may not be available. You can still check in manually.",14);
+        Add(automatic,"activityScreenLock","Open screen lock settings",OpenScreenLockSettings);
         Add(automatic,"usage","Open Usage Access settings",()=>StartActivity(new Intent(global::Android.Provider.Settings.ActionUsageAccessSettings)));
         usageHelp=Label(automatic,"In Android’s Usage Access settings, select In My Absence and allow access. Manual check-ins remain available without it.",14);
         Add(automatic,"observe","Enable automatic check-ins",()=>Confirm("Enable automatic check-ins?","In My Absence will record qualifying unlock times on your Google account. Automatic check-ins may take a little while to register. They do not establish who used the phone, and no messages can be delivered.",()=>ActivityAction(()=>ActivitySync.StartObservation(this))));
