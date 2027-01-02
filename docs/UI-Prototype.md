@@ -116,3 +116,8 @@ The 36 assertions cover group/individual message modelling, duplicate prevention
 ## Updating an existing installation — owner direction, 1 January 2027
 
 When the installed app needs to finish an update, do not leave the existing workspace visible but disabled. Present a dedicated full-screen branded update splash (existing Connection logo, In My Absence wordmark, “Finishing update”, animated indeterminate progress bar and brief current check). Keep it visible through the existing account migration/access checks and any needed synchronisation, with no fabricated percentages or forced onboarding. Reveal the normal workspace when checks finish; on a failed or interrupted update, retain the existing recovery/permission controls and saved data. Normal launches of the same version and first-time onboarding/closure remain distinct.
+
+
+## Check-in history — owner direction, 2 January 2027
+
+Check-ins should be a chronological history rather than another Overview. Keep the single “I’m here” action and latest-check-in summary on Overview. Show confirmed manual and automatic records newest first, grouped by local date with time, with a distinct unconfirmed pending state if needed. Move automatic check-in status, enable/stop and Usage Access controls into Settings. Retain pending recovery under Preview & support. The old ledger retained only its latest signed receipt and counters, so never manufacture historical timestamps; seed only that receipt and retain new verified acknowledgements locally (latest 1,000, paginated). History is presentation-only, not a new source of release authority.

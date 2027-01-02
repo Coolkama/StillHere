@@ -28,8 +28,8 @@ public sealed partial class MainActivity:Activity
     const string Projects="https://www.googleapis.com/auth/script.projects";
     const string Deployments="https://www.googleapis.com/auth/script.deployments";
     readonly Dictionary<string,Button> buttons=[];
-    TextView status=null!,progress=null!,activityStatus=null!,homeActivity=null!,usageHelp=null!,simulationStatus=null!,homeHeadline=null!,homeLast=null!,activityHeadline=null!,activityLast=null!,activityHeroCopy=null!,recentActivity=null!;
-    ImageView homeHeroArt=null!,activityHeroArt=null!;
+    TextView status=null!,progress=null!,homeActivity=null!,simulationStatus=null!,homeHeadline=null!,homeLast=null!;
+    ImageView homeHeroArt=null!;
     LinearLayout setupPage=null!,welcomeCard=null!,checkInIntroCard=null!,connectCard=null!,homePage=null!,messagesPage=null!,activityPage=null!,settingsPage=null!,navigation=null!,accountAccessProblem=null!;
     ScrollView contentScroll=null!;
     WorkspaceInsets? workspaceInsets;
@@ -174,32 +174,17 @@ public sealed partial class MainActivity:Activity
         var messageHeading=Label(homePage,"Your messages",20,true);messageHeading.SetPadding(0,Dp(20),0,Dp(4));
         homeDraftList=Card(homePage);homeDraftList.SetPadding(Dp(13),Dp(10),Dp(13),Dp(10));
         Add(homePage,"homeMessages","View all messages",()=>Navigate("messages"));
-        var recent=Card(homePage);
-        Label(recent,"Recent activity",18,true);
-        recentActivity=MutedLabel(recent,"",13);
-        Add(recent,"homeActivity","View check-ins",()=>Navigate("activity"));
+        Add(homePage,"homeActivity","View check-in history",()=>Navigate("activity"));
 
         messagesPage=Page(layout);
         BuildDraftWorkspace();
 
         activityPage=Page(layout);
-        Heading(activityPage,"","Check-ins","Manage your automatic and manual check-ins.");
-        BuildHero(activityPage,"manualActivity",out activityHeadline,out activityHeroCopy,out activityLast,out activityHeroArt);
-        var activityCard=Card(activityPage);
-        Label(activityCard,"Activity",18,true);
-        activityStatus=MutedLabel(activityCard,"",13);
-        Add(activityCard,"refresh","Refresh activity status",()=>ActivityAction(async()=>{await Task.Run(()=>ActivityEngine.Scan(this,false));await ActivitySync.CaptureAndSchedule(this);}));
-        var automatic=Card(activityPage);
-        Label(automatic,"Automatic activity",18,true);
-        Label(automatic,"Only qualifying phone unlock times are recorded in this preview. They do not identify who used the phone.",15);
-        Add(automatic,"usage","Open Usage Access settings",()=>StartActivity(new Intent(global::Android.Provider.Settings.ActionUsageAccessSettings)));
-        usageHelp=Label(automatic,"In Android's Usage Access settings, select In My Absence and allow access. You can use manual check-ins without it.",14);
-        Add(automatic,"observe","Enable automatic activity preview",()=>Confirm("Enable automatic activity preview?","In My Absence will record qualifying unlock times on your Google account. Automatic check-ins may take a little while to register. They do not establish who used the phone, and no messages can be delivered.",()=>ActivityAction(()=>ActivitySync.StartObservation(this))));
-        Add(automatic,"stop","Stop automatic activity preview",()=>ActivityAction(()=>ActivitySync.StopObservation(this)));
-        Add(automatic,"discard","Discard pending preview activity",()=>Confirm("Discard the pending preview?","If confirmation was lost, this check-in may already have been recorded. This stops retrying it locally; it cannot retract a receipt.",()=>ActivityAction(()=>ActivitySync.Discard(this))));
+        BuildCheckInHistory();
 
         settingsPage=Page(layout);
         Heading(settingsPage,"","Settings","Your preferences.");
+        BuildAutomaticActivitySettings();
         BuildReleasePreferences(settingsPage);
         BuildWorkspaceSettings(settingsPage);
         BuildDeliverySettings(settingsPage);
@@ -210,6 +195,7 @@ public sealed partial class MainActivity:Activity
         Label(diagnostic,"Preview & support",18,true);
         simulationStatus=Label(diagnostic,"",15);
         Add(diagnostic,"arm","Start a simulated pending release",()=>Confirm("Start a simulation?","A qualifying preview check-in may cancel an inert marker. No email, real release or scheduled server task exists.",()=>ActivityAction(()=>ActivitySync.Arm(this))));
+        Add(diagnostic,"discard","Discard pending check-in",()=>Confirm("Discard the pending check-in?","If confirmation was lost, this check-in may already have been recorded. This stops retrying it locally; it cannot retract a receipt.",()=>ActivityAction(()=>ActivitySync.Discard(this))));
         Add(diagnostic,"verify","Check account access",()=>Finish(false));
         Add(diagnostic,"copy","Copy redacted diagnostics",Copy);
         MutedLabel(diagnostic,"Version "+AppVersion,12);
@@ -381,6 +367,7 @@ public sealed partial class MainActivity:Activity
     void Navigate(string page)
     {
         if(busy||state.CloseRequested||state.Status!="SETUP_COMPLETE"||!navigationButtons.ContainsKey(page))return;
+        if(page=="activity"&&currentPage!=page)historyOffset=0;
         currentPage=page;Refresh();contentScroll.ScrollTo(0,0);
     }
     void ShowPages()
@@ -484,7 +471,7 @@ public sealed partial class MainActivity:Activity
     void Add(LinearLayout parent,string key,string title,Action action)
     {
         var b=new Button(this){Text=title,TextSize=14};b.SetAllCaps(false);Flat(b);
-        bool primary=key is "start" or "startAgain" or "continue" or "manual" or "manualActivity" or "observe" or "welcomeNext" or "checkInNext";
+        bool primary=key is "start" or "startAgain" or "continue" or "manual" or "observe" or "welcomeNext" or "checkInNext";
         b.SetTextColor(primary?Color.White:Ink);
         b.Background=Rounded(primary?Green:Sage,primary?Green:Line,10);
         b.SetMinHeight(Dp(46));b.SetPadding(Dp(10),Dp(9),Dp(10),Dp(9));
@@ -514,8 +501,6 @@ public sealed partial class MainActivity:Activity
             state.AwaitingSetup?(d.Connected&&!AccountPermissionFailure(state.DeliveryError)?"Finishing account setup. Your messages stay saved.":"Continue with Google to finish setup."):"Account access needs attention.";
         status.Visibility=string.IsNullOrWhiteSpace(status.Text)?ViewStates.Gone:ViewStates.Visible;
         accountAccessProblem.Visibility=setupComplete&&(!d.Connected||state.DeliveryAwaitingConsent&&AccountPermissionFailure(state.DeliveryError))?ViewStates.Visible:ViewStates.Gone;
-        homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Gone;
-        homeHeadline.Text=activityHeadline.Text=d.Connected?"Your check-in":"Check-in unavailable";
         foreach(var b in buttons.Values)b.Enabled=!busy;
         buttons["start"].Visibility=state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
         buttons["startAgain"].Visibility=!busy&&state.Title.Length==0&&state.Pending.Length==0?ViewStates.Visible:ViewStates.Gone;
@@ -530,32 +515,7 @@ public sealed partial class MainActivity:Activity
         buttons["setupCopy"].Visibility=state.Status!="READY"||state.Pending.Length>0?ViewStates.Visible:ViewStates.Gone;
         buttons["closeBegin"].Enabled=!busy&&state.DeploymentsVerified&&state.Status=="SETUP_COMPLETE"&&KeyVault.IsDeviceKey(this);
         ShowPages();
-        try
-        {
-            var o=ActivityEngine.Read(this);var p=ActivitySync.Read(this);bool access=ActivityEngine.HasAccess(this);
-            string sync=p.PendingId.Length>0?(p.Halted?"Pending activity needs attention":"Activity waiting to synchronise"):"No activity waiting to synchronise";
-            string automatic=o.Running?(access?(o.Gap?"Automatic activity: coverage needs attention":"Automatic activity on"):"Automatic activity: permission missing"):"Automatic activity off";
-            homeActivity.Text=activityHeroCopy.Text=p.PendingId.Length>0?sync:
-                d.Connected?"Tap I’m here whenever you want to check in.":"Check account access to record new check-ins.";
-            if(d.Connected&&p.LastObserved>0&&p.PendingId.Length==0){homeHeadline.Text=activityHeadline.Text="Check-in recorded.";homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Visible;}
-            if(p.PendingId.Length>0)homeHeadline.Text=activityHeadline.Text=p.Halted?"Check-in needs attention.":"Check-in waiting to sync.";
-            homeLast.Text=activityLast.Text=p.LastObserved>0?"Last check-in  ·  "+ActivityEngine.Time(p.LastObserved):"No check-ins yet";
-
-            recentActivity.Text=automatic+"\n"+sync+"\nLast recorded check-in: "+ActivityEngine.Time(p.LastObserved);
-            activityStatus.Text=automatic+"\nLatest qualifying unlock: "+ActivityEngine.Time(o.LastCandidate)+
-                "\nLast recorded check-in: "+ActivityEngine.Time(p.LastObserved)+"\n"+sync+
-                (o.Gap?"\nActivity history has a gap. No activity is inferred.":"");
-            simulationStatus.Text="Simulated release: "+p.Marker.Replace('_',' ').ToLowerInvariant()+". No real delivery.";
-            buttons["manual"].Enabled=!busy&&d.Connected&&p.PendingId.Length==0;
-            buttons["manualActivity"].Enabled=buttons["manual"].Enabled;
-            buttons["observe"].Visibility=!o.Running&&access?ViewStates.Visible:ViewStates.Gone;
-            buttons["usage"].Visibility=access?ViewStates.Gone:ViewStates.Visible;
-            usageHelp.Visibility=access?ViewStates.Gone:ViewStates.Visible;
-            buttons["stop"].Visibility=o.Running?ViewStates.Visible:ViewStates.Gone;
-            buttons["arm"].Enabled=!busy&&d.Connected&&p.PendingId.Length==0;
-            buttons["observe"].Enabled=!busy&&d.Connected;
-            buttons["discard"].Visibility=p.PendingId.Length>0?ViewStates.Visible:ViewStates.Gone;
-        }catch{homeHeroArt.Visibility=activityHeroArt.Visibility=ViewStates.Gone;homeActivity.Text=activityHeroCopy.Text=activityStatus.Text=recentActivity.Text="Local activity status needs attention.";homeHeadline.Text=activityHeadline.Text="Check-in status unavailable.";homeLast.Text=activityLast.Text="";simulationStatus.Text="Simulation status unavailable.";foreach(var k in new[]{"manual","manualActivity","observe","stop","arm","refresh","discard"})buttons[k].Enabled=false;}
+        try{RefreshActivityViews(d);}catch{RefreshActivityUnavailable();}
         RefreshWorkspace();RefreshDelivery();
         foreach(var b in buttons.Values)b.Alpha=b.Enabled?1f:0.56f;
     }
@@ -654,7 +614,7 @@ public sealed partial class MainActivity:Activity
     }
     void Copy()
     {
-        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-20",uiPage=currentPage,updateSplashShown,updateSplashCompleted,updateVersionConfirmed=!VersionChanged,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
+        var d=Device.Read(this);var json=JsonSerializer.Serialize(new {stage="IMA-PREVIEW-21",uiPage=currentPage,updateSplashShown,updateSplashCompleted,updateVersionConfirmed=!VersionChanged,setupStep,localDraftStorageReady,localDraftCount,state.Status,state.Pending,state.AuthSilent,state.AuthInteractive,state.AuthCacheClears,state.AuthCacheClearFailures,retryableCreate401=state.CanRetryRejectedCreate(),
             state.SetupUiRevision,state.OnboardingActivityChoice,state.DeploymentsVerified,state.AwaitingSetup,state.BrowserReturns,state.ResumeChecks,keyWrapped=KeyVault.Exists(this),
             deviceStatus=d.Status,d.Connected,d.EnrolmentAcknowledged,d.RuntimeVerified,d.StorageVerified,d.PrivateAnonymousDenied,d.NegativeTests,d.MasterReplaced,d.SuccessfulChecks,
             noManualPairing=true,realDeliveryEnabled=false,realMonitoringEnabled=false,
@@ -671,7 +631,7 @@ public sealed partial class MainActivity:Activity
         try{var w=WorkspaceSync.Read(this);return new{state.PublicRevision,state.WorkspaceUpgradeRequested,state.WorkspaceVersionPending,w.Enabled,w.Status,w.LastError,w.AckRevision,w.PendingBaseRevision,w.Attempts,w.LastReceipt,pending=w.PendingTag.Length>0};}
         catch{return new{Status="WORKSPACE_LOCAL_INVALID"};}
     }
-    static object RedactedPreview(PreviewState p)=>new {p.Status,p.PendingObserved,p.PendingSource,p.LastObserved,p.LastReceipt,p.LastSource,p.Attempts,p.BackgroundRuns,p.Accepted,p.Cancellations,p.Marker,p.Halted,pending=p.PendingId.Length>0};
+    static object RedactedPreview(PreviewState p)=>new {p.Status,p.PendingObserved,p.PendingSource,p.LastObserved,p.LastReceipt,p.LastSource,p.Attempts,p.BackgroundRuns,p.Accepted,p.Cancellations,p.Marker,p.Halted,historyCount=p.History.Count,pending=p.PendingId.Length>0};
     // Binding names for Java getter/has methods can vary between Microsoft binding revisions.
     static object? Member(object result,string name)
     {

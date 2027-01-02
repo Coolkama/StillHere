@@ -216,6 +216,20 @@ Check(UpdatePresentationRules.ShouldShow(true,false,true,false),"interrupted acc
 Check(UpdatePresentationRules.ShouldShow(true,false,false,true),"pending existing account access verification has a splash");
 Check(!UpdatePresentationRules.ShouldShow(true,false,false,false),"ordinary same-version launch has no update splash");
 Check(!UpdatePresentationRules.ShouldShow(false,true,true,true),"fresh onboarding and closure never masked by update splash");
+// History renders only acknowledged receipts; earlier counters are not events.
+var firstHistory=CheckInHistory.Remember(null,22,1000,1100,PreviewRules.Unlock);
+Check(firstHistory.Count==1&&firstHistory[0].ObservedAt==1000,"older installations seed only the latest confirmed receipt");
+Check(CheckInHistory.Remember(null,0,1000,1100,PreviewRules.Manual).Count==0,"no accepted ledger means no history entry");
+Check(CheckInHistory.Remember(firstHistory,22,1000,1100,PreviewRules.Unlock).Count==1,"retry and repeated signed ledger receipt do not duplicate");
+var nextHistory=CheckInHistory.Remember(firstHistory,23,2000,2100,PreviewRules.Manual);
+Check(nextHistory.Count==2&&nextHistory[0].Source==PreviewRules.Manual&&nextHistory[1].Source==PreviewRules.Unlock,"manual and automatic history sorted newest first");
+Check(CheckInHistory.Remember(nextHistory,24,3000,2999,PreviewRules.Manual).Count==2,"invalid receipt times cannot add a row");
+Check(CheckInHistory.Remember(nextHistory,24,3000,3100,"UNKNOWN").Count==2,"unknown source cannot add a row");
+var manyHistory=Enumerable.Range(1,CheckInHistory.MaxEntries+3).Select(i=>new CheckInReceipt(i,i+1,PreviewRules.Unlock));
+var boundedHistory=CheckInHistory.Remember(manyHistory,CheckInHistory.MaxEntries+3,CheckInHistory.MaxEntries+3,CheckInHistory.MaxEntries+4,PreviewRules.Unlock);
+Check(boundedHistory.Count==CheckInHistory.MaxEntries&&boundedHistory[0].ObservedAt==CheckInHistory.MaxEntries+3&&boundedHistory[^1].ObservedAt==4,"bounded history retains most recent confirmed entries");
+var roundtripHistory=System.Text.Json.JsonSerializer.Deserialize<List<CheckInReceipt>>(System.Text.Json.JsonSerializer.Serialize(nextHistory));
+Check(roundtripHistory is not null&&roundtripHistory.SequenceEqual(nextHistory),"local history JSON roundtrips without changing confirmed entries");
 Console.WriteLine($"PASS {n} local classifier, preview eligibility, draft and recovery assertions. No phone evidence yet.");
 
 

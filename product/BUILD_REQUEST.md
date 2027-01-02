@@ -39,3 +39,6 @@ Build correction: explicitly construct ReleaseSchedule to avoid target-typed rec
 
 
 1 January 2027 — 0.6.2-preview (Preview 20): dedicated full-screen branded “Finishing update” presentation and indeterminate progress bar during existing-account update/access completion and first launch after package update. Keep ordinary onboarding/closure and same-version launch distinct, preserve recovery, move large workspace checks off the UI thread, retain existing signing, backend revisions, data, and disabled real monitoring/delivery.
+
+
+2 January 2027 — 0.6.3-preview (Preview 21): replace duplicated Check-ins overview with a date-grouped confirmed history, separate pending state and automatic check-in settings. Backfill only the latest verified receipt; retain new acknowledgements locally, bound/deduplicate and refresh foreground list on receipt. Preserve existing ledger, backend revisions, data, permission scope and signer; no real monitoring or delivery.

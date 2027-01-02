@@ -24,6 +24,7 @@ public sealed class PreviewState
     public int Cancellations {get;set;}
     public string Marker {get;set;}="IDLE";
     public bool Halted {get;set;}
+    public List<CheckInReceipt> History {get;set;}=[];
 }
 
 // Single durable, bounded outbox. A candidate is not owner identity or release authority.
@@ -32,8 +33,14 @@ public static class ActivitySync
     static readonly SemaphoreSlim Gate=new(1,1);
     const string WorkName="ima-preview-flush-v1";
     static long Now=>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-    static ISharedPreferences Prefs(Context c)=>c.GetSharedPreferences("ima_preview",FileCreationMode.Private)!;
-    public static PreviewState Read(Context c)=>JsonSerializer.Deserialize<PreviewState>(Prefs(c).GetString("state","{}")!)??throw new ProbeFailure("LOCAL_PREVIEW_UNREADABLE");
+    internal static ISharedPreferences Prefs(Context c)=>c.GetSharedPreferences("ima_preview",FileCreationMode.Private)!;
+    public static PreviewState Read(Context c)
+    {
+        var s=JsonSerializer.Deserialize<PreviewState>(Prefs(c).GetString("state","{}")!)??throw new ProbeFailure("LOCAL_PREVIEW_UNREADABLE");
+        // Backfill only the previous verified latest receipt, never synthesize history from the counter.
+        s.History=CheckInHistory.Remember(s.History,s.Accepted,s.LastObserved,s.LastReceipt,s.LastSource);
+        return s;
+    }
     static void Save(Context c,PreviewState s)
     {
         using var edit=Prefs(c).Edit()!;
@@ -79,6 +86,7 @@ public static class ActivitySync
         s.LastObserved=j.GetProperty("lastObserved").GetInt64();
         s.LastReceipt=j.GetProperty("lastReceipt").GetInt64();
         s.LastSource=j.GetProperty("lastSource").GetString()??"";
+        s.History=CheckInHistory.Remember(s.History,s.Accepted,s.LastObserved,s.LastReceipt,s.LastSource);
     }
     static async Task<JsonElement> Send(Context c,BackendState b,string op,string payload)
     {
