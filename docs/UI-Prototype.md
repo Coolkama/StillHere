@@ -121,3 +121,7 @@ When the installed app needs to finish an update, do not leave the existing work
 ## Check-in history — owner direction, 2 January 2027
 
 Check-ins should be a chronological history rather than another Overview. Keep the single “I’m here” action and latest-check-in summary on Overview. Show confirmed manual and automatic records newest first, grouped by local date with time, with a distinct unconfirmed pending state if needed. Move automatic check-in status, enable/stop and Usage Access controls into Settings. Retain pending recovery under Preview & support. The old ledger retained only its latest signed receipt and counters, so never manufacture historical timestamps; seed only that receipt and retain new verified acknowledgements locally (latest 1,000, paginated). History is presentation-only, not a new source of release authority.
+
+## Screen lock recommendation — owner direction, 2 January 2027
+
+On the existing optional automatic check-ins step, recommend a screen lock (even Swipe), explain that without a lock screen automatic unlock check-ins may not register, and offer a button opening the device security/screen-lock settings. Do not require a PIN/password/pattern, force the user into device settings, or block the manual choice. Repeat the guidance in Settings → Automatic check-ins. Separate app authentication is not part of this increment. Treat non-unlock activity research as local diagnostics only until validated and authorised. Source prepared; no build requested.
